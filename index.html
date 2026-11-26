@@ -716,6 +716,629 @@
     }
 
     // ========================================================================
+    // VIEW 1: DASHBOARD ADMIN (KPI SEKOLAH & AUDIT LOG TERBARU)
+    // ========================================================================
+    async function renderAdminDashboard() {
+      const cached = sessionStorage.getItem('CACHE_ADMIN_SUMMARY');
+      if (cached) {
+        STORE.adminSummary = JSON.parse(cached);
+        paintAdminDashboard();
+      } else {
+        renderSkeleton();
+      }
+
+      try {
+        const res = await callApi('admin.getDashboardSummary');
+        if (res.success && res.data) {
+          STORE.adminSummary = res.data;
+          sessionStorage.setItem('CACHE_ADMIN_SUMMARY', JSON.stringify(res.data));
+          if (STORE.activePage === 'admin-dashboard') paintAdminDashboard();
+        }
+      } catch (e) {
+        if (!STORE.adminSummary) {
+          document.getElementById('main-content').innerHTML = `
+            <div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">
+              Gagal memuat ringkasan dashboard. Silakan segarkan halaman.
+            </div>`;
+        }
+      }
+    }
+
+    function paintAdminDashboard() {
+      const data = STORE.adminSummary || { stats: {}, recentAudit: [] };
+      const s = data.stats || {};
+      const logs = data.recentAudit || [];
+
+      const kpiCards = [
+        { label: 'Siswa Aktif', value: s.totalSiswa || 0, icon: 'users', color: 'bg-blue-50 text-dblue' },
+        { label: 'Guru Aktif', value: s.totalGuru || 0, icon: 'user-check', color: 'bg-cyan-50 text-cyanbrand' },
+        { label: 'Kelas / Rombel', value: s.totalKelas || 0, icon: 'graduation-cap', color: 'bg-indigo-50 text-indigo-600' },
+        { label: 'Mata Pelajaran', value: s.totalMapel || 0, icon: 'book-open', color: 'bg-amber-50 text-amber-600' }
+      ];
+
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-6">
+          <!-- Banner Sambutan -->
+          <div class="rounded-2xl bg-gradient-to-r from-[#142C50] via-[#1B4275] to-[#258BD8] p-6 text-white shadow-lg shadow-navy/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <p class="text-[11px] font-semibold text-cyan-200 uppercase tracking-wider">Panel Kontrol Administrator</p>
+              <h3 class="font-display text-xl sm:text-2xl font-extrabold mt-1">Selamat Datang, ${escapeHtml(STORE.user?.nama || 'Admin')}</h3>
+              <p class="text-xs text-blue-100/90 mt-1">Pantau pengguna, data akademik, dan aktivitas keamanan SMPN 1 Panawangan secara real-time.</p>
+            </div>
+            <div class="flex flex-wrap gap-2 shrink-0">
+              <button type="button" onclick="navigateTo('admin-users')" class="px-4 py-2.5 rounded-xl bg-white text-navy font-bold text-xs shadow hover:bg-blue-50 transition flex items-center gap-1.5">
+                <i data-lucide="user-plus" class="w-4 h-4 text-dblue"></i> Kelola Pengguna
+              </button>
+              <button type="button" onclick="navigateTo('admin-academic')" class="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/20 font-bold text-xs transition flex items-center gap-1.5">
+                <i data-lucide="graduation-cap" class="w-4 h-4"></i> Data Akademik
+              </button>
+            </div>
+          </div>
+
+          <!-- Kartu KPI Utama -->
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            ${kpiCards.map(c => `
+              <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex items-center justify-between gap-3">
+                <div>
+                  <p class="text-xs text-slate-500 font-medium">${c.label}</p>
+                  <p class="font-display text-2xl sm:text-3xl font-extrabold text-navy mt-1">${c.value}</p>
+                </div>
+                <div class="w-11 h-11 rounded-2xl ${c.color} flex items-center justify-center shrink-0">
+                  <i data-lucide="${c.icon}" class="w-5 h-5"></i>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <!-- Peringatan Akun Terkunci (jika ada) -->
+          ${(s.totalTerkunci || 0) > 0 ? `
+            <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex flex-wrap items-center justify-between gap-3 text-xs text-rose-800">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="shield-alert" class="w-5 h-5 text-rose-600 shrink-0"></i>
+                <span>Terdapat <b>${s.totalTerkunci} akun terkunci</b> sementara akibat 5x kesalahan kata sandi.</span>
+              </div>
+              <button type="button" onclick="navigateTo('admin-users')" class="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white font-bold">Lihat &amp; Buka Kunci</button>
+            </div>
+          ` : ''}
+
+          <!-- Ringkasan Konten & Log Audit Terbaru -->
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Statistik Pembelajaran -->
+            <div class="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+              <h4 class="font-display font-bold text-sm text-navy flex items-center gap-2">
+                <i data-lucide="activity" class="w-4 h-4 text-dblue"></i> Ringkasan Aktivitas
+              </h4>
+              <div class="space-y-2.5 text-xs">
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between">
+                  <span class="text-slate-600">Total Akun Terdaftar</span>
+                  <span class="font-bold text-navy">${s.totalPengguna || 0}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between">
+                  <span class="text-slate-600">Administrator Aktif</span>
+                  <span class="font-bold text-navy">${s.totalAdmin || 0}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between">
+                  <span class="text-slate-600">Materi Pembelajaran</span>
+                  <span class="font-bold text-dblue">${s.totalMateri || 0}</span>
+                </div>
+                <div class="p-3 rounded-xl bg-slate-50 flex items-center justify-between">
+                  <span class="text-slate-600">Tugas &amp; Asesmen</span>
+                  <span class="font-bold text-cyan-700">${(s.totalTugas || 0) + (s.totalAsesmen || 0)}</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 10 Aktivitas Audit Log Terbaru -->
+            <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+              <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <h4 class="font-display font-bold text-sm text-navy flex items-center gap-2">
+                  <i data-lucide="history" class="w-4 h-4 text-dblue"></i> Aktivitas Sistem Terbaru (Audit Log)
+                </h4>
+                <button type="button" onclick="sessionStorage.removeItem('CACHE_ADMIN_SUMMARY'); renderAdminDashboard();"
+                  class="text-[11px] font-semibold text-dblue hover:underline flex items-center gap-1">
+                  <i data-lucide="refresh-cw" class="w-3 h-3"></i> Segarkan
+                </button>
+              </div>
+              <div class="divide-y divide-slate-100 text-xs max-h-80 overflow-y-auto">
+                ${logs.length === 0 ? `
+                  <p class="p-8 text-center text-slate-400">Belum ada catatan aktivitas sistem.</p>
+                ` : logs.map(l => `
+                  <div class="px-5 py-3 flex items-start justify-between gap-3 hover:bg-slate-50/60">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-md bg-blue-50 text-dblue font-mono font-bold text-[10px]">${escapeHtml(l.aksi)}</span>
+                        <span class="font-bold text-navy">${escapeHtml(l.namaUser)}</span>
+                      </div>
+                      <p class="text-slate-500 mt-0.5 truncate">${escapeHtml(l.keterangan || l.modul)}</p>
+                    </div>
+                    <span class="text-[10px] text-slate-400 font-mono shrink-0">${escapeHtml(String(l.createdAt || '').replace('T', ' ').slice(0, 16))}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    // ========================================================================
+    // VIEW 2: MANAJEMEN PENGGUNA & IMPORT MASSAL EXCEL (.xlsx)
+    // ========================================================================
+    async function renderAdminUsersView() {
+      const cached = sessionStorage.getItem('CACHE_USERS_LIST');
+      if (cached) {
+        STORE.usersList = JSON.parse(cached);
+        paintAdminUsersView();
+      } else {
+        renderSkeleton();
+      }
+
+      try {
+        const res = await callApi('users.list');
+        if (res.success && res.data) {
+          STORE.usersList = res.data.users || [];
+          sessionStorage.setItem('CACHE_USERS_LIST', JSON.stringify(STORE.usersList));
+          if (STORE.activePage === 'admin-users') paintAdminUsersView();
+        }
+      } catch (e) {
+        if (STORE.usersList.length === 0) {
+          document.getElementById('main-content').innerHTML = `
+            <div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">
+              Gagal memuat daftar pengguna. Silakan coba lagi.
+            </div>`;
+        }
+      }
+    }
+
+    function paintAdminUsersView() {
+      const users = STORE.usersList || [];
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-4">
+          <!-- Toolbar Aksi & Filter -->
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div class="flex flex-1 flex-wrap items-center gap-2">
+              <div class="relative flex-1 min-w-[200px]">
+                <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                <input id="users-search-input" type="text" oninput="filterUsersTable()"
+                  placeholder="Cari nama, username, NIS, atau NIP..."
+                  class="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:border-dblue outline-none" />
+              </div>
+              <select id="users-role-filter" onchange="filterUsersTable()"
+                class="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white outline-none focus:border-dblue">
+                <option value="">Semua Peran</option>
+                <option value="Admin">Admin</option>
+                <option value="Guru">Guru</option>
+                <option value="Siswa">Siswa</option>
+              </select>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openImportExcelModal()"
+                class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Import Excel Siswa
+              </button>
+              <button type="button" onclick="openUserFormModal()"
+                class="px-3.5 py-2 rounded-xl bg-dblue hover:bg-[#1D74B8] text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Tambah Pengguna
+              </button>
+            </div>
+          </div>
+
+          <!-- Tabel Daftar Pengguna -->
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between text-xs">
+              <span class="font-bold text-navy">Daftar Pengguna (<span id="users-visible-count">${users.length}</span>)</span>
+              <button type="button" onclick="sessionStorage.removeItem('CACHE_USERS_LIST'); renderAdminUsersView();"
+                class="text-[11px] font-semibold text-dblue hover:underline flex items-center gap-1">
+                <i data-lucide="refresh-cw" class="w-3 h-3"></i> Segarkan
+              </button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
+                  <tr>
+                    <th class="px-4 py-3 font-semibold">Pengguna</th>
+                    <th class="px-4 py-3 font-semibold">Peran &amp; Info</th>
+                    <th class="px-4 py-3 font-semibold">Status</th>
+                    <th class="px-4 py-3 font-semibold text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="users-table-tbody" class="divide-y divide-slate-100">
+                  ${renderUsersTableRows(users)}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function renderUsersTableRows(list) {
+      if (!list || list.length === 0) {
+        return `<tr><td colspan="4" class="px-4 py-10 text-center text-slate-400">Tidak ada data pengguna yang sesuai.</td></tr>`;
+      }
+
+      const roleColors = {
+        Admin: 'bg-indigo-50 text-indigo-700',
+        Guru: 'bg-cyan-50 text-cyan-700',
+        Siswa: 'bg-blue-50 text-dblue'
+      };
+
+      return list.map(u => {
+        const subInfo = u.role === 'Siswa'
+          ? `NIS: ${escapeHtml(u.nis || u.username)} • Kelas: ${escapeHtml(u.kelasNama || '-')}`
+          : (u.role === 'Guru' ? `NIP: ${escapeHtml(u.nip || u.username)}` : escapeHtml(u.email || '-'));
+
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="px-4 py-3">
+              <p class="font-bold text-navy">${escapeHtml(u.namaLengkap)}</p>
+              <p class="text-[11px] text-slate-400 font-mono">${escapeHtml(u.username)}</p>
+            </td>
+            <td class="px-4 py-3">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${roleColors[u.role] || 'bg-slate-100 text-slate-600'}">${escapeHtml(u.role)}</span>
+              <p class="text-[11px] text-slate-500 mt-1">${subInfo}</p>
+            </td>
+            <td class="px-4 py-3">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${u.status === 'Aktif' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${escapeHtml(u.status)}</span>
+                ${u.isLocked ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700">Terkunci</span>` : ''}
+              </div>
+            </td>
+            <td class="px-4 py-3 text-right">
+              <div class="inline-flex items-center gap-1">
+                ${u.isLocked ? `
+                  <button type="button" onclick="unlockUserAccount('${u.userId}', '${escapeHtml(u.namaLengkap)}')" title="Buka Kunci Akun"
+                    class="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-100">
+                    <i data-lucide="unlock" class="w-4 h-4"></i>
+                  </button>
+                ` : ''}
+                <button type="button" onclick="openUserFormModal('${u.userId}')" title="Edit Pengguna"
+                  class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-navy">
+                  <i data-lucide="pencil" class="w-4 h-4"></i>
+                </button>
+                <button type="button" onclick="resetUserPassword('${u.userId}', '${escapeHtml(u.namaLengkap)}')" title="Reset Kata Sandi"
+                  class="p-1.5 rounded-lg text-amber-600 hover:bg-amber-50">
+                  <i data-lucide="key-round" class="w-4 h-4"></i>
+                </button>
+                ${u.userId !== STORE.user?.userId ? `
+                  <button type="button" onclick="toggleUserStatus('${u.userId}', '${escapeHtml(u.namaLengkap)}', '${u.status}')" title="${u.status === 'Aktif' ? 'Nonaktifkan Akun' : 'Aktifkan Akun'}"
+                    class="p-1.5 rounded-lg ${u.status === 'Aktif' ? 'text-rose-500 hover:bg-rose-50' : 'text-emerald-600 hover:bg-emerald-50'}">
+                    <i data-lucide="${u.status === 'Aktif' ? 'user-x' : 'user-check'}" class="w-4 h-4"></i>
+                  </button>
+                ` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function filterUsersTable() {
+      const q = (document.getElementById('users-search-input')?.value || '').trim().toLowerCase();
+      const role = document.getElementById('users-role-filter')?.value || '';
+      const filtered = (STORE.usersList || []).filter(u => {
+        const matchRole = !role || u.role === role;
+        const hay = `${u.namaLengkap} ${u.username} ${u.nis} ${u.nip} ${u.email} ${u.kelasNama}`.toLowerCase();
+        return matchRole && (!q || hay.includes(q));
+      });
+      const tbody = document.getElementById('users-table-tbody');
+      const countEl = document.getElementById('users-visible-count');
+      if (tbody) {
+        tbody.innerHTML = renderUsersTableRows(filtered);
+        lucide.createIcons({ nodes: [tbody] });
+      }
+      if (countEl) countEl.textContent = filtered.length;
+    }
+
+    function openUserFormModal(userId = '') {
+      const ex = userId ? (STORE.usersList || []).find(u => u.userId === userId) : null;
+      const role = ex ? ex.role : 'Siswa';
+
+      openModal(ex ? 'Edit Data Pengguna' : 'Tambah Pengguna Baru', `
+        <form onsubmit="submitUserForm(event)" class="space-y-3.5 text-xs">
+          <input type="hidden" id="uf-id" value="${escapeHtml(ex?.userId || '')}" />
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="font-bold text-navy block mb-1">Peran Akun</label>
+              <select id="uf-role" ${ex ? 'disabled' : ''} onchange="toggleUserRoleFields()"
+                class="w-full p-2.5 border border-slate-200 rounded-xl bg-white disabled:bg-slate-100">
+                <option value="Siswa" ${role === 'Siswa' ? 'selected' : ''}>Siswa</option>
+                <option value="Guru" ${role === 'Guru' ? 'selected' : ''}>Guru</option>
+                <option value="Admin" ${role === 'Admin' ? 'selected' : ''}>Admin</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-navy block mb-1">Username / NIS / NIP</label>
+              <input id="uf-username" required value="${escapeHtml(ex?.username || '')}" placeholder="Contoh: 2627001"
+                class="w-full p-2.5 border border-slate-200 rounded-xl font-mono" />
+            </div>
+          </div>
+
+          <div>
+            <label class="font-bold text-navy block mb-1">Nama Lengkap</label>
+            <input id="uf-nama" required value="${escapeHtml(ex?.namaLengkap || '')}" placeholder="Nama lengkap pengguna"
+              class="w-full p-2.5 border border-slate-200 rounded-xl" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="font-bold text-navy block mb-1">Email (Opsional)</label>
+              <input id="uf-email" type="email" value="${escapeHtml(ex?.email || '')}" placeholder="nama@smpn1panawangan.sch.id"
+                class="w-full p-2.5 border border-slate-200 rounded-xl" />
+            </div>
+            <div>
+              <label class="font-bold text-navy block mb-1">${ex ? 'Sandi Baru (Kosongkan jika tetap)' : 'Kata Sandi Awal'}</label>
+              <input id="uf-password" type="password" ${ex ? '' : 'value="123456"'} minlength="6" placeholder="Min. 6 karakter"
+                class="w-full p-2.5 border border-slate-200 rounded-xl" />
+            </div>
+          </div>
+
+          <!-- Field Khusus Siswa -->
+          <div id="uf-siswa-fields" class="${role === 'Siswa' ? '' : 'hidden'} grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
+            <div>
+              <label class="font-bold text-navy block mb-1">NISN (Opsional)</label>
+              <input id="uf-nisn" value="${escapeHtml(ex?.nisn || '')}" class="w-full p-2.5 border border-slate-200 rounded-xl font-mono" />
+            </div>
+            <div>
+              <label class="font-bold text-navy block mb-1">Jenis Kelamin</label>
+              <select id="uf-jk" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+                <option value="">-- Pilih --</option>
+                <option value="L" ${ex?.jenisKelamin === 'L' ? 'selected' : ''}>Laki-laki (L)</option>
+                <option value="P" ${ex?.jenisKelamin === 'P' ? 'selected' : ''}>Perempuan (P)</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Field Khusus Guru -->
+          <div id="uf-guru-fields" class="${role === 'Guru' ? '' : 'hidden'} pt-2 border-t border-slate-100">
+            <label class="font-bold text-navy block mb-1">No. HP / WhatsApp (Opsional)</label>
+            <input id="uf-hp" value="${escapeHtml(ex?.noHp || '')}" placeholder="08..." class="w-full p-2.5 border border-slate-200 rounded-xl" />
+          </div>
+
+          <button id="btn-uf-save" type="submit" class="w-full py-2.5 rounded-xl bg-dblue hover:bg-[#1D74B8] text-white font-bold">
+            Simpan Data Pengguna
+          </button>
+        </form>
+      `);
+    }
+
+    function toggleUserRoleFields() {
+      const role = document.getElementById('uf-role')?.value;
+      document.getElementById('uf-siswa-fields')?.classList.toggle('hidden', role !== 'Siswa');
+      document.getElementById('uf-guru-fields')?.classList.toggle('hidden', role !== 'Guru');
+    }
+
+    async function submitUserForm(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btn-uf-save');
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        const username = document.getElementById('uf-username').value.trim();
+        const role = document.getElementById('uf-role').value;
+        const res = await callApi('users.save', {
+          userId: document.getElementById('uf-id').value,
+          username: username,
+          namaLengkap: document.getElementById('uf-nama').value.trim(),
+          email: document.getElementById('uf-email').value.trim(),
+          role: role,
+          password: document.getElementById('uf-password').value.trim(),
+          nis: role === 'Siswa' ? username : '',
+          nisn: document.getElementById('uf-nisn')?.value.trim() || '',
+          jenisKelamin: document.getElementById('uf-jk')?.value || '',
+          nip: role === 'Guru' ? username : '',
+          noHp: document.getElementById('uf-hp')?.value.trim() || ''
+        });
+        showToast(res.message, res.success ? 'success' : 'error');
+        if (res.success) {
+          sessionStorage.removeItem('CACHE_USERS_LIST');
+          sessionStorage.removeItem('CACHE_ADMIN_SUMMARY');
+          sessionStorage.removeItem('CACHE_ACADEMIC_MASTER');
+          closeModal();
+          renderAdminUsersView();
+        }
+      } finally { btn.disabled = false; btn.textContent = 'Simpan Data Pengguna'; }
+    }
+
+    function toggleUserStatus(userId, nama, currentStatus) {
+      const next = currentStatus === 'Aktif' ? 'Nonaktif' : 'Aktif';
+      openConfirmDialog({
+        title: `${next === 'Nonaktif' ? 'Nonaktifkan' : 'Aktifkan'} Akun?`,
+        message: `Status akun "${nama}" akan diubah menjadi ${next}. ${next === 'Nonaktif' ? 'Seluruh sesi login aktif pengguna ini akan langsung dicabut.' : ''}`,
+        confirmText: `Ya, ${next === 'Nonaktif' ? 'Nonaktifkan' : 'Aktifkan'}`,
+        danger: next === 'Nonaktif',
+        onConfirm: async () => {
+          const res = await callApi('users.toggleStatus', { userId });
+          showToast(res.message, res.success ? 'success' : 'error');
+          if (res.success) {
+            sessionStorage.removeItem('CACHE_USERS_LIST');
+            sessionStorage.removeItem('CACHE_ADMIN_SUMMARY');
+            renderAdminUsersView();
+          }
+        }
+      });
+    }
+
+    function unlockUserAccount(userId, nama) {
+      openConfirmDialog({
+        title: 'Buka Kunci Akun?',
+        message: `Buka kunci sementara untuk akun "${nama}" agar dapat login kembali sekarang?`,
+        confirmText: 'Ya, Buka Kunci',
+        onConfirm: async () => {
+          const res = await callApi('users.unlockAccount', { userId });
+          showToast(res.message, res.success ? 'success' : 'error');
+          if (res.success) {
+            sessionStorage.removeItem('CACHE_USERS_LIST');
+            sessionStorage.removeItem('CACHE_ADMIN_SUMMARY');
+            renderAdminUsersView();
+          }
+        }
+      });
+    }
+
+    function resetUserPassword(userId, nama) {
+      openConfirmDialog({
+        title: 'Reset Kata Sandi Pengguna?',
+        message: `Sistem akan membuat kata sandi sementara acak 6 karakter untuk "${nama}" dan mewajibkan ganti sandi saat login berikutnya.`,
+        confirmText: 'Ya, Reset Sandi',
+        danger: true,
+        onConfirm: async () => {
+          const res = await callApi('users.resetPassword', { userId });
+          if (!res.success) {
+            showToast(res.message, 'error');
+            return;
+          }
+          const tempPass = res.data?.tempPassword || '';
+          openModal('Kata Sandi Sementara Berhasil Dibuat', `
+            <div class="space-y-4 text-xs text-center">
+              <p class="text-slate-600">Berikan kata sandi sementara berikut kepada <b>${escapeHtml(nama)}</b> (Username: <span class="font-mono font-bold">${escapeHtml(res.data?.username)}</span>):</p>
+              <div class="p-4 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center gap-3">
+                <span id="temp-pass-text" class="font-mono text-2xl font-extrabold tracking-widest text-navy">${escapeHtml(tempPass)}</span>
+                <button type="button" onclick="copyTextToClipboard('${escapeHtml(tempPass)}')" class="px-3 py-1.5 rounded-xl bg-dblue text-white font-bold text-[11px]">Salin</button>
+              </div>
+              <p class="text-[11px] text-amber-700">Pengguna akan diminta membuat kata sandi pribadi baru segera setelah masuk.</p>
+              <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-xl bg-navy text-white font-bold">Selesai</button>
+            </div>
+          `, { maxWidth: 'max-w-sm' });
+        }
+      });
+    }
+
+    function copyTextToClipboard(text) {
+      const el = document.createElement('textarea');
+      el.value = text;
+      el.setAttribute('readonly', '');
+      el.style.position = 'absolute';
+      el.style.left = '-9999px';
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+      showToast('Kata sandi disalin ke clipboard!', 'success');
+    }
+
+    // --- IMPORT MASSAL SISWA EXCEL (.xlsx) ---
+    function openImportExcelModal() {
+      STORE.parsedImportRows = [];
+      openModal('Import Massal Siswa dari Excel (.xlsx)', `
+        <div class="space-y-4 text-xs">
+          <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-slate-700 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-navy">Format Kolom Wajib: NIS, NAMA_LENGKAP</p>
+              <p class="text-[11px] text-slate-500">Opsional: NISN, JENIS_KELAMIN (L/P), EMAIL, PASSWORD (default: 123456)</p>
+            </div>
+            <button type="button" onclick="downloadSiswaTemplate()" class="px-3 py-2 rounded-xl bg-white border border-blue-200 text-dblue font-bold shrink-0 hover:bg-blue-100/50">
+              Unduh Template
+            </button>
+          </div>
+
+          <div>
+            <label class="font-bold text-navy block mb-1.5">Pilih File Excel (.xlsx / .xls / .csv)</label>
+            <input id="excel-siswa-input" type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileSelect(event)"
+              class="w-full p-2.5 border border-dashed border-slate-300 rounded-xl bg-slate-50 text-xs cursor-pointer" />
+          </div>
+
+          <div id="excel-preview-box" class="hidden space-y-2">
+            <p id="excel-preview-summary" class="font-bold text-emerald-700"></p>
+            <div class="max-h-44 overflow-y-auto border border-slate-200 rounded-xl">
+              <table class="w-full text-left text-[11px]">
+                <thead class="bg-slate-50 text-slate-500 border-b">
+                  <tr><th class="px-3 py-2">NIS</th><th class="px-3 py-2">Nama Lengkap</th><th class="px-3 py-2">L/P</th></tr>
+                </thead>
+                <tbody id="excel-preview-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <button id="btn-import-excel-submit" type="button" disabled onclick="submitImportBatch()"
+            class="w-full py-2.5 rounded-xl bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white font-bold transition">
+            Proses Import Siswa
+          </button>
+        </div>
+      `, { maxWidth: 'max-w-xl' });
+    }
+
+    function downloadSiswaTemplate() {
+      const sample = [
+        { NIS: '2627001', NAMA_LENGKAP: 'Ahmad Fauzi', NISN: '0123456789', JENIS_KELAMIN: 'L', EMAIL: '', PASSWORD: '' },
+        { NIS: '2627002', NAMA_LENGKAP: 'Siti Nurhaliza', NISN: '0123456790', JENIS_KELAMIN: 'P', EMAIL: '', PASSWORD: '' }
+      ];
+      const ws = XLSX.utils.json_to_sheet(sample);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
+      XLSX.writeFile(wb, 'Template_Import_Siswa_ENAVIA.xlsx');
+    }
+
+    function handleExcelFileSelect(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const data = new Uint8Array(ev.target.result);
+          const wb = XLSX.read(data, { type: 'array' });
+          const sheet = wb.Sheets[wb.SheetNames[0]];
+          const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+          STORE.parsedImportRows = rawRows.map(r => ({
+            nis: String(r.NIS || r.nis || r.Username || '').trim(),
+            namaLengkap: String(r.NAMA_LENGKAP || r.NAMA || r.namaLengkap || r.Nama || '').trim(),
+            nisn: String(r.NISN || r.nisn || '').trim(),
+            jenisKelamin: String(r.JENIS_KELAMIN || r.JK || r.jenisKelamin || '').trim().toUpperCase(),
+            email: String(r.EMAIL || r.email || '').trim(),
+            password: String(r.PASSWORD || r.password || '').trim()
+          })).filter(r => r.nis && r.namaLengkap);
+
+          const previewBox = document.getElementById('excel-preview-box');
+          const summaryEl = document.getElementById('excel-preview-summary');
+          const tbody = document.getElementById('excel-preview-tbody');
+          const submitBtn = document.getElementById('btn-import-excel-submit');
+
+          if (STORE.parsedImportRows.length === 0) {
+            showToast('Tidak ditemukan baris valid (pastikan ada kolom NIS dan NAMA_LENGKAP).', 'error');
+            previewBox.classList.add('hidden');
+            submitBtn.disabled = true;
+            return;
+          }
+
+          summaryEl.textContent = `Terbaca ${STORE.parsedImportRows.length} data siswa siap diimpor (menampilkan 10 baris pertama):`;
+          tbody.innerHTML = STORE.parsedImportRows.slice(0, 10).map(r => `
+            <tr>
+              <td class="px-3 py-1.5 font-mono font-bold text-navy">${escapeHtml(r.nis)}</td>
+              <td class="px-3 py-1.5">${escapeHtml(r.namaLengkap)}</td>
+              <td class="px-3 py-1.5">${escapeHtml(r.jenisKelamin || '-')}</td>
+            </tr>
+          `).join('');
+          previewBox.classList.remove('hidden');
+          submitBtn.disabled = false;
+        } catch (err) {
+          showToast('Gagal membaca file Excel: ' + err.message, 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function submitImportBatch() {
+      if (STORE.parsedImportRows.length === 0) return;
+      const btn = document.getElementById('btn-import-excel-submit');
+      btn.disabled = true; btn.textContent = 'Mengimpor data ke Spreadsheet...';
+      try {
+        const res = await callApi('users.importBatch', { rows: STORE.parsedImportRows });
+        showToast(res.message, res.success ? 'success' : 'error');
+        if (res.success) {
+          sessionStorage.removeItem('CACHE_USERS_LIST');
+          sessionStorage.removeItem('CACHE_ADMIN_SUMMARY');
+          sessionStorage.removeItem('CACHE_ACADEMIC_MASTER');
+          closeModal();
+          renderAdminUsersView();
+        }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Proses Import Siswa'; }
+      }
+    }
+
+    // ========================================================================
     // VIEW 3: DATA AKADEMIK (TAHUN AJARAN, SEMESTER, KELAS & ANGGOTA KELAS)
     // ========================================================================
     async function loadAcademicMaster(forceRefresh = false) {
