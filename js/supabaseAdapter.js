@@ -545,34 +545,58 @@ async function sbDispatchAction(action, auth, payload) {
 
     case 'users.importBatch': {
       if (auth.role !== 'Admin') throw new SbAppError('AUTH_403', 'Khusus Admin.');
+      const targetRole = payload.role === 'Guru' ? 'Guru' : 'Siswa';
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       if (rows.length === 0) throw new SbAppError('VAL_400', 'Data import kosong.');
       const existing = new Set((await sbSelect('users', { columns: 'username' })).map(u => String(u.username).toLowerCase()));
       const { data: defHash } = await sb.rpc('enavia_hash_password', { plain_password: '123456' });
-      const newU = [], newUR = [], newS = [];
+      const newU = [], newUR = [], newProfiles = [];
       let skipped = 0;
 
       for (const r of rows) {
-        const nis = String(r.nis || '').trim();
+        const identifier = targetRole === 'Guru'
+          ? String(r.nip || r.username || '').trim()
+          : String(r.nis || r.username || '').trim();
         const nama = String(r.namaLengkap || '').trim();
-        if (!nis || !nama || existing.has(nis.toLowerCase())) { skipped++; continue; }
-        existing.add(nis.toLowerCase());
+        if (!identifier || !nama || existing.has(identifier.toLowerCase())) { skipped++; continue; }
+        existing.add(identifier.toLowerCase());
         const uid = sbGenId('USR');
         let passHash = defHash;
         if (r.password && String(r.password).length >= 6 && String(r.password) !== '123456') {
           const { data: h } = await sb.rpc('enavia_hash_password', { plain_password: String(r.password) });
           passHash = h;
         }
-        newU.push({ user_id: uid, username: nis, email: r.email || `${nis}@smpn1panawangan.sch.id`, password_hash: passHash, password_salt: '', nama_lengkap: nama, status: 'Aktif', failed_login_count: 0, token_version: 1, wajib_ganti_sandi: 'TRUE', created_at: ts, updated_at: ts });
-        newUR.push({ user_role_id: sbGenId('URL'), user_id: uid, role_id: 'ROL-SISWA', status: 'Aktif', assigned_at: ts, assigned_by_user_id: auth.userId });
-        newS.push({ siswa_id: sbGenId('SIS'), user_id: uid, nis, nisn: String(r.nisn || ''), jenis_kelamin: String(r.jenisKelamin || ''), status: 'Aktif', created_at: ts, updated_at: ts });
+        newU.push({
+          user_id: uid, username: identifier, email: r.email || `${identifier}@smpn1panawangan.sch.id`,
+          password_hash: passHash, password_salt: '', nama_lengkap: nama, status: 'Aktif',
+          failed_login_count: 0, token_version: 1, wajib_ganti_sandi: 'TRUE', created_at: ts, updated_at: ts
+        });
+        newUR.push({
+          user_role_id: sbGenId('URL'), user_id: uid,
+          role_id: targetRole === 'Guru' ? 'ROL-GURU' : 'ROL-SISWA',
+          status: 'Aktif', assigned_at: ts, assigned_by_user_id: auth.userId
+        });
+        if (targetRole === 'Guru') {
+          newProfiles.push({
+            guru_id: sbGenId('GRU'), user_id: uid, nip: identifier,
+            jenis_guru: String(r.jenisGuru || 'Guru Mapel').trim() || 'Guru Mapel',
+            no_hp: String(r.noHp || '').trim(), status: 'Aktif', created_at: ts, updated_at: ts
+          });
+        } else {
+          newProfiles.push({
+            siswa_id: sbGenId('SIS'), user_id: uid, nis: identifier,
+            nisn: String(r.nisn || ''), jenis_kelamin: String(r.jenisKelamin || ''),
+            status: 'Aktif', created_at: ts, updated_at: ts
+          });
+        }
       }
       if (newU.length > 0) {
         await sbInsert('users', newU);
         await sbInsert('user_roles', newUR);
-        await sbInsert('siswa', newS);
+        await sbInsert(targetRole === 'Guru' ? 'guru' : 'siswa', newProfiles);
       }
-      return { message: `Berhasil mengimpor ${newU.length} siswa.${skipped > 0 ? ` (${skipped} dilewati)` : ''}`, data: { imported: newU.length, skipped } };
+      await sbWriteAudit(auth.userId, 'IMPORT_USERS_BATCH', 'Users', targetRole.toUpperCase(), 'BATCH', `Import massal ${newU.length} ${targetRole}`);
+      return { message: `Berhasil mengimpor ${newU.length} ${targetRole.toLowerCase()}.${skipped > 0 ? ` (${skipped} dilewati)` : ''}`, data: { imported: newU.length, skipped } };
     }
 
     case 'users.toggleStatus': {

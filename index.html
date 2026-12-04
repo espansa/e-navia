@@ -1031,7 +1031,11 @@
               </select>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <button type="button" onclick="openImportExcelModal()"
+              <button type="button" onclick="openImportExcelModal('Guru')"
+                class="px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-700 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Import Excel Guru
+              </button>
+              <button type="button" onclick="openImportExcelModal('Siswa')"
                 class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
                 <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Import Excel Siswa
               </button>
@@ -1336,24 +1340,28 @@
       showToast('Kata sandi disalin ke clipboard!', 'success');
     }
 
-    // --- IMPORT MASSAL SISWA EXCEL (.xlsx) ---
-    function openImportExcelModal() {
+    // --- IMPORT MASSAL GURU & SISWA EXCEL (.xlsx) ---
+    function openImportExcelModal(targetRole = 'Siswa') {
+      const role = targetRole === 'Guru' ? 'Guru' : 'Siswa';
+      STORE.importRole = role;
       STORE.parsedImportRows = [];
-      openModal('Import Massal Siswa dari Excel (.xlsx)', `
+      const isGuru = role === 'Guru';
+
+      openModal(`Import Massal ${role} dari Excel (.xlsx)`, `
         <div class="space-y-4 text-xs">
           <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-100 text-slate-700 leading-relaxed flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <p class="font-bold text-navy">Format Kolom Wajib: NIS, NAMA_LENGKAP</p>
-              <p class="text-[11px] text-slate-500">Opsional: NISN, JENIS_KELAMIN (L/P), EMAIL, PASSWORD (default: 123456)</p>
+              <p class="font-bold text-navy">${isGuru ? 'Format Kolom Wajib: NIP, NAMA_LENGKAP' : 'Format Kolom Wajib: NIS, NAMA_LENGKAP'}</p>
+              <p class="text-[11px] text-slate-500">${isGuru ? 'Opsional: JENIS_GURU (Guru Mapel/BK), NO_HP, EMAIL, PASSWORD (default: 123456)' : 'Opsional: NISN, JENIS_KELAMIN (L/P), EMAIL, PASSWORD (default: 123456)'}</p>
             </div>
-            <button type="button" onclick="downloadSiswaTemplate()" class="px-3 py-2 rounded-xl bg-white border border-blue-200 text-dblue font-bold shrink-0 hover:bg-blue-100/50">
+            <button type="button" onclick="downloadImportTemplate('${role}')" class="px-3 py-2 rounded-xl bg-white border border-blue-200 text-dblue font-bold shrink-0 hover:bg-blue-100/50">
               Unduh Template
             </button>
           </div>
 
           <div>
             <label class="font-bold text-navy block mb-1.5">Pilih File Excel (.xlsx / .xls / .csv)</label>
-            <input id="excel-siswa-input" type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileSelect(event)"
+            <input id="excel-user-input" type="file" accept=".xlsx,.xls,.csv" onchange="handleExcelFileSelect(event)"
               class="w-full p-2.5 border border-dashed border-slate-300 rounded-xl bg-slate-50 text-xs cursor-pointer" />
           </div>
 
@@ -1362,7 +1370,11 @@
             <div class="max-h-44 overflow-y-auto border border-slate-200 rounded-xl">
               <table class="w-full text-left text-[11px]">
                 <thead class="bg-slate-50 text-slate-500 border-b">
-                  <tr><th class="px-3 py-2">NIS</th><th class="px-3 py-2">Nama Lengkap</th><th class="px-3 py-2">L/P</th></tr>
+                  <tr>
+                    <th class="px-3 py-2">${isGuru ? 'NIP' : 'NIS'}</th>
+                    <th class="px-3 py-2">Nama Lengkap</th>
+                    <th class="px-3 py-2">${isGuru ? 'Jenis Guru / No. HP' : 'L/P'}</th>
+                  </tr>
                 </thead>
                 <tbody id="excel-preview-tbody" class="divide-y divide-slate-100"></tbody>
               </table>
@@ -1371,18 +1383,29 @@
 
           <button id="btn-import-excel-submit" type="button" disabled onclick="submitImportBatch()"
             class="w-full py-2.5 rounded-xl bg-emerald-600 disabled:bg-slate-300 hover:bg-emerald-700 text-white font-bold transition">
-            Proses Import Siswa
+            Proses Import ${role}
           </button>
         </div>
       `, { maxWidth: 'max-w-xl' });
     }
 
-    function downloadSiswaTemplate() {
-      const sample = [
+    function downloadImportTemplate(role = 'Siswa') {
+      if (role === 'Guru') {
+        const sampleGuru = [
+          { NIP: '198501012010011001', NAMA_LENGKAP: 'Budi Santoso, S.Pd', JENIS_GURU: 'Guru Mapel', NO_HP: '081234567890', EMAIL: '', PASSWORD: '' },
+          { NIP: '199002022015022002', NAMA_LENGKAP: 'Siti Aminah, S.Pd', JENIS_GURU: 'Guru BK', NO_HP: '081298765432', EMAIL: '', PASSWORD: '' }
+        ];
+        const ws = XLSX.utils.json_to_sheet(sampleGuru);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Template_Guru');
+        XLSX.writeFile(wb, 'Template_Import_Guru_ENAVIA.xlsx');
+        return;
+      }
+      const sampleSiswa = [
         { NIS: '2627001', NAMA_LENGKAP: 'Ahmad Fauzi', NISN: '0123456789', JENIS_KELAMIN: 'L', EMAIL: '', PASSWORD: '' },
         { NIS: '2627002', NAMA_LENGKAP: 'Siti Nurhaliza', NISN: '0123456790', JENIS_KELAMIN: 'P', EMAIL: '', PASSWORD: '' }
       ];
-      const ws = XLSX.utils.json_to_sheet(sample);
+      const ws = XLSX.utils.json_to_sheet(sampleSiswa);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Template_Siswa');
       XLSX.writeFile(wb, 'Template_Import_Siswa_ENAVIA.xlsx');
@@ -1391,6 +1414,8 @@
     function handleExcelFileSelect(e) {
       const file = e.target.files?.[0];
       if (!file) return;
+      const role = STORE.importRole === 'Guru' ? 'Guru' : 'Siswa';
+      const isGuru = role === 'Guru';
       const reader = new FileReader();
       reader.onload = (ev) => {
         try {
@@ -1399,14 +1424,25 @@
           const sheet = wb.Sheets[wb.SheetNames[0]];
           const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
 
-          STORE.parsedImportRows = rawRows.map(r => ({
-            nis: String(r.NIS || r.nis || r.Username || '').trim(),
-            namaLengkap: String(r.NAMA_LENGKAP || r.NAMA || r.namaLengkap || r.Nama || '').trim(),
-            nisn: String(r.NISN || r.nisn || '').trim(),
-            jenisKelamin: String(r.JENIS_KELAMIN || r.JK || r.jenisKelamin || '').trim().toUpperCase(),
-            email: String(r.EMAIL || r.email || '').trim(),
-            password: String(r.PASSWORD || r.password || '').trim()
-          })).filter(r => r.nis && r.namaLengkap);
+          if (isGuru) {
+            STORE.parsedImportRows = rawRows.map(r => ({
+              nip: String(r.NIP || r.nip || r.Username || r.username || '').trim(),
+              namaLengkap: String(r.NAMA_LENGKAP || r.NAMA || r.namaLengkap || r.Nama || '').trim(),
+              jenisGuru: String(r.JENIS_GURU || r.jenisGuru || 'Guru Mapel').trim() || 'Guru Mapel',
+              noHp: String(r.NO_HP || r.noHp || r.HP || '').trim(),
+              email: String(r.EMAIL || r.email || '').trim(),
+              password: String(r.PASSWORD || r.password || '').trim()
+            })).filter(r => r.nip && r.namaLengkap);
+          } else {
+            STORE.parsedImportRows = rawRows.map(r => ({
+              nis: String(r.NIS || r.nis || r.Username || '').trim(),
+              namaLengkap: String(r.NAMA_LENGKAP || r.NAMA || r.namaLengkap || r.Nama || '').trim(),
+              nisn: String(r.NISN || r.nisn || '').trim(),
+              jenisKelamin: String(r.JENIS_KELAMIN || r.JK || r.jenisKelamin || '').trim().toUpperCase(),
+              email: String(r.EMAIL || r.email || '').trim(),
+              password: String(r.PASSWORD || r.password || '').trim()
+            })).filter(r => r.nis && r.namaLengkap);
+          }
 
           const previewBox = document.getElementById('excel-preview-box');
           const summaryEl = document.getElementById('excel-preview-summary');
@@ -1414,18 +1450,18 @@
           const submitBtn = document.getElementById('btn-import-excel-submit');
 
           if (STORE.parsedImportRows.length === 0) {
-            showToast('Tidak ditemukan baris valid (pastikan ada kolom NIS dan NAMA_LENGKAP).', 'error');
+            showToast(`Tidak ditemukan baris valid (pastikan ada kolom ${isGuru ? 'NIP' : 'NIS'} dan NAMA_LENGKAP).`, 'error');
             previewBox.classList.add('hidden');
             submitBtn.disabled = true;
             return;
           }
 
-          summaryEl.textContent = `Terbaca ${STORE.parsedImportRows.length} data siswa siap diimpor (menampilkan 10 baris pertama):`;
+          summaryEl.textContent = `Terbaca ${STORE.parsedImportRows.length} data ${role.toLowerCase()} siap diimpor (menampilkan 10 baris pertama):`;
           tbody.innerHTML = STORE.parsedImportRows.slice(0, 10).map(r => `
             <tr>
-              <td class="px-3 py-1.5 font-mono font-bold text-navy">${escapeHtml(r.nis)}</td>
+              <td class="px-3 py-1.5 font-mono font-bold text-navy">${escapeHtml(isGuru ? r.nip : r.nis)}</td>
               <td class="px-3 py-1.5">${escapeHtml(r.namaLengkap)}</td>
-              <td class="px-3 py-1.5">${escapeHtml(r.jenisKelamin || '-')}</td>
+              <td class="px-3 py-1.5">${escapeHtml(isGuru ? `${r.jenisGuru}${r.noHp ? ' • ' + r.noHp : ''}` : (r.jenisKelamin || '-'))}</td>
             </tr>
           `).join('');
           previewBox.classList.remove('hidden');
@@ -1439,10 +1475,11 @@
 
     async function submitImportBatch() {
       if (STORE.parsedImportRows.length === 0) return;
+      const role = STORE.importRole === 'Guru' ? 'Guru' : 'Siswa';
       const btn = document.getElementById('btn-import-excel-submit');
-      btn.disabled = true; btn.textContent = 'Mengimpor data ke Spreadsheet...';
+      btn.disabled = true; btn.textContent = 'Mengimpor data...';
       try {
-        const res = await callApi('users.importBatch', { rows: STORE.parsedImportRows });
+        const res = await callApi('users.importBatch', { role, rows: STORE.parsedImportRows });
         showToast(res.message, res.success ? 'success' : 'error');
         if (res.success) {
           sessionStorage.removeItem('CACHE_USERS_LIST');
@@ -1452,7 +1489,7 @@
           renderAdminUsersView();
         }
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = 'Proses Import Siswa'; }
+        if (btn) { btn.disabled = false; btn.textContent = `Proses Import ${role}`; }
       }
     }
 
