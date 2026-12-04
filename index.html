@@ -37,10 +37,12 @@
     };
   </script>
 
-  <!-- Lucide Icons, SheetJS (.xlsx) & Chart.js -->
+  <!-- Lucide Icons, SheetJS (.xlsx), Chart.js & Supabase JS v2 -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabaseAdapter.js"></script>
 
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #F4F7FB; color: #1E293B; }
@@ -326,9 +328,13 @@
     }
 
     /**
-     * API Client Bebas CORS (POST text/plain;charset=utf-8) + Auto-Inject Token
+     * API Client: Prioritas Supabase PostgreSQL Adapter, fallback ke Apps Script /exec
      */
     async function callApi(action, payload = {}) {
+      if (typeof callApiSupabase === 'function' && typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) {
+        return await callApiSupabase(action, payload);
+      }
+
       const apiUrl = getApiUrl();
       if (!apiUrl) {
         openApiConfigModal();
@@ -490,8 +496,8 @@
     }
 
     function checkApiUrlBanner() {
-      const hasUrl = Boolean(getApiUrl());
-      document.getElementById('api-url-warning').classList.toggle('hidden', hasUrl);
+      const hasBackend = (typeof isSupabaseConfigured === 'function' && isSupabaseConfigured()) || Boolean(getApiUrl());
+      document.getElementById('api-url-warning').classList.toggle('hidden', hasBackend);
     }
 
     // ========================================================================
@@ -564,6 +570,7 @@
     }
 
     function showLoginScreen() {
+      closeModal();
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('login-screen').classList.remove('hidden');
       checkApiUrlBanner();
@@ -794,6 +801,22 @@
       if (pageId === 'profile') return renderProfileView();
 
       renderUpcomingModuleView(pageId);
+    }
+
+    function renderViewError(message, pageId) {
+      document.getElementById('main-content').innerHTML = `
+        <div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <i data-lucide="alert-circle" class="w-5 h-5 shrink-0 text-rose-600"></i>
+            <span>${escapeHtml(message || 'Gagal memuat data halaman.')}</span>
+          </div>
+          <button type="button" onclick="navigateTo('${escapeHtml(pageId || STORE.activePage)}')"
+            class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold shrink-0 flex items-center gap-1.5">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Segarkan
+          </button>
+        </div>
+      `;
+      lucide.createIcons();
     }
 
     function renderSkeleton() {
@@ -2292,11 +2315,11 @@
           STORE.guruPenugasan = res.data.penugasan || [];
           sessionStorage.setItem('CACHE_GURU_DASH', JSON.stringify(res.data));
           if (STORE.activePage === 'guru-dashboard') paintGuruDashboard();
+        } else if (!STORE.guruDash) {
+          renderViewError(res.message || 'Gagal memuat dashboard guru.', 'guru-dashboard');
         }
       } catch (e) {
-        if (!STORE.guruDash) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">Gagal memuat dashboard guru: ${escapeHtml(e.message)}</div>`;
-        }
+        if (!STORE.guruDash) renderViewError(e.message, 'guru-dashboard');
       }
     }
 
@@ -2414,9 +2437,11 @@
           STORE.guruAttendanceData = res.data;
           sessionStorage.setItem(cacheKey, JSON.stringify(res.data));
           if (STORE.activePage === 'guru-classes') paintGuruClassesView();
+        } else if (!cached) {
+          renderViewError(res.message || 'Gagal memuat data presensi.', 'guru-classes');
         }
       } catch (e) {
-        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) renderViewError(e.message, 'guru-classes');
       }
     }
 
@@ -3039,11 +3064,11 @@
           STORE.siswaHome = res.data;
           sessionStorage.setItem('CACHE_SISWA_HOME', JSON.stringify(res.data));
           if (STORE.activePage === 'siswa-home') paintSiswaHome();
+        } else if (!STORE.siswaHome) {
+          renderViewError(res.message || 'Gagal memuat beranda belajar.', 'siswa-home');
         }
       } catch (e) {
-        if (!STORE.siswaHome) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">Gagal memuat beranda belajar: ${escapeHtml(e.message)}</div>`;
-        }
+        if (!STORE.siswaHome) renderViewError(e.message, 'siswa-home');
       }
     }
 
@@ -4012,11 +4037,15 @@
       }
       try {
         const res = await callApi('assessment.listByPenugasan', { penugasanId: STORE.selectedSiswaPenugasanId });
-        STORE.siswaAssessmentsList = res.data?.asesmen || [];
-        sessionStorage.setItem(cacheKey, JSON.stringify(STORE.siswaAssessmentsList));
-        if (STORE.activePage === 'siswa-exams') paintSiswaExamsView();
+        if (res.success && res.data) {
+          STORE.siswaAssessmentsList = res.data?.asesmen || [];
+          sessionStorage.setItem(cacheKey, JSON.stringify(STORE.siswaAssessmentsList));
+          if (STORE.activePage === 'siswa-exams') paintSiswaExamsView();
+        } else if (!cached) {
+          renderViewError(res.message || 'Gagal memuat kuis & ujian.', 'siswa-exams');
+        }
       } catch (e) {
-        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) renderViewError(e.message, 'siswa-exams');
       }
     }
 
@@ -4285,9 +4314,11 @@
           STORE.siswaTranscript = res.data;
           sessionStorage.setItem('CACHE_SISWA_RESULTS', JSON.stringify(res.data));
           if (STORE.activePage === 'siswa-results') paintSiswaResultsView();
+        } else if (!cached) {
+          renderViewError(res.message || 'Gagal memuat transkrip nilai.', 'siswa-results');
         }
       } catch (e) {
-        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) renderViewError(e.message, 'siswa-results');
       }
     }
 
