@@ -1422,11 +1422,11 @@
           const data = new Uint8Array(ev.target.result);
           const wb = XLSX.read(data, { type: 'array' });
           const sheet = wb.Sheets[wb.SheetNames[0]];
-          const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+          const rawRows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
 
           if (isGuru) {
             STORE.parsedImportRows = rawRows.map(r => ({
-              nip: String(r.NIP || r.nip || r.Username || r.username || '').trim(),
+              nip: String(r.NIP || r.nip || r.NUPTK || r.nuptk || r.USERNAME || r.Username || r.username || '').trim(),
               namaLengkap: String(r.NAMA_LENGKAP || r.NAMA || r.namaLengkap || r.Nama || '').trim(),
               jenisGuru: String(r.JENIS_GURU || r.jenisGuru || 'Guru Mapel').trim() || 'Guru Mapel',
               noHp: String(r.NO_HP || r.noHp || r.HP || '').trim(),

@@ -545,7 +545,7 @@ async function sbDispatchAction(action, auth, payload) {
 
     case 'users.importBatch': {
       if (auth.role !== 'Admin') throw new SbAppError('AUTH_403', 'Khusus Admin.');
-      const targetRole = payload.role === 'Guru' ? 'Guru' : 'Siswa';
+      const targetRole = String(payload.role || 'Siswa').trim() === 'Guru' ? 'Guru' : 'Siswa';
       const rows = Array.isArray(payload.rows) ? payload.rows : [];
       if (rows.length === 0) throw new SbAppError('VAL_400', 'Data import kosong.');
       const existing = new Set((await sbSelect('users', { columns: 'username' })).map(u => String(u.username).toLowerCase()));
@@ -555,7 +555,7 @@ async function sbDispatchAction(action, auth, payload) {
 
       for (const r of rows) {
         const identifier = targetRole === 'Guru'
-          ? String(r.nip || r.username || '').trim()
+          ? String(r.nip || r.username || r.nis || '').trim()
           : String(r.nis || r.username || '').trim();
         const nama = String(r.namaLengkap || '').trim();
         if (!identifier || !nama || existing.has(identifier.toLowerCase())) { skipped++; continue; }
@@ -596,7 +596,7 @@ async function sbDispatchAction(action, auth, payload) {
         await sbInsert(targetRole === 'Guru' ? 'guru' : 'siswa', newProfiles);
       }
       await sbWriteAudit(auth.userId, 'IMPORT_USERS_BATCH', 'Users', targetRole.toUpperCase(), 'BATCH', `Import massal ${newU.length} ${targetRole}`);
-      return { message: `Berhasil mengimpor ${newU.length} ${targetRole.toLowerCase()}.${skipped > 0 ? ` (${skipped} dilewati)` : ''}`, data: { imported: newU.length, skipped } };
+      return { message: `Berhasil mengimpor ${newU.length} ${targetRole.toLowerCase()} baru.${skipped > 0 ? ` (${skipped} dilewati)` : ''}`, data: { imported: newU.length, skipped } };
     }
 
     case 'users.toggleStatus': {
