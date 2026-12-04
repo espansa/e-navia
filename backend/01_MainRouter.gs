@@ -169,9 +169,11 @@ function dispatchAction(action, token, payload, requestId) {
       return handleAcademicGetMaster(auth);
 
     case 'academic.saveTapel':
+      clearCachedData('BOOT_PERIOD');
       return handleAcademicSaveTapel(auth, payload);
 
     case 'academic.saveSemester':
+      clearCachedData('BOOT_PERIOD');
       return handleAcademicSaveSemester(auth, payload);
 
     case 'academic.saveKelas':
@@ -293,6 +295,37 @@ function dispatchAction(action, token, payload, requestId) {
     case 'grading.getStudentTranscript':
       return handleGradingGetStudentTranscript(auth);
 
+    // --- Modul Analitik, Notifikasi, Laporan & Pengarsipan (Tahap 6) ---
+    case 'settings.list':
+      return handleSettingsList(auth);
+
+    case 'settings.save':
+      return handleSettingsSave(auth, payload);
+
+    case 'audit.list':
+      return handleAuditList(auth, payload);
+
+    case 'notification.list':
+      return handleNotificationList(auth);
+
+    case 'notification.markRead':
+      return handleNotificationMarkRead(auth, payload);
+
+    case 'report.getAnalyticsDashboard':
+      return handleReportAnalyticsDashboard(auth);
+
+    case 'report.getWaliKelasRecap':
+      return handleReportWaliKelasRecap(auth, payload);
+
+    case 'archive.runOneClick':
+      return handleArchiveRunOneClick(auth, payload);
+
+    case 'archive.runManualBackup':
+      return handleArchiveManualBackup(auth);
+
+    case 'archive.setupWeeklyTrigger':
+      return handleArchiveSetupWeeklyTrigger(auth);
+
     default:
       throw new AppError(
         ERR_CODE.NOT_FOUND,
@@ -324,12 +357,18 @@ function isSystemInMaintenance() {
  * dan ringkasan notifikasi belum dibaca.
  */
 function handleAppBootstrap(auth) {
-  const tapelRows = getTableRows(SHEETS.TAHUN_AJARAN);
-  const semRows = getTableRows(SHEETS.SEMESTER);
-  const notifRows = getTableRows(SHEETS.NOTIFIKASI);
+  let period = getCachedData('BOOT_PERIOD');
+  if (!period) {
+    const tapelRows = getTableRows(SHEETS.TAHUN_AJARAN);
+    const semRows = getTableRows(SHEETS.SEMESTER);
+    period = {
+      activeTapel: tapelRows.find(t => t.STATUS === 'Aktif') || null,
+      activeSemester: semRows.find(s => s.STATUS === 'Aktif') || null
+    };
+    setCachedData('BOOT_PERIOD', period, APP_CONFIG.CACHE_TTL_DASHBOARD);
+  }
 
-  const activeTapel = tapelRows.find(t => t.STATUS === 'Aktif') || null;
-  const activeSemester = semRows.find(s => s.STATUS === 'Aktif') || null;
+  const notifRows = getTableRows(SHEETS.NOTIFIKASI);
   const unreadNotifs = notifRows.filter(
     n => n.USER_ID === auth.userId && String(n.STATUS_BACA).toUpperCase() !== 'DIBACA'
   );
@@ -338,8 +377,8 @@ function handleAppBootstrap(auth) {
     message: 'Data bootstrap berhasil dimuat.',
     data: {
       user: auth,
-      activeTapel: activeTapel,
-      activeSemester: activeSemester,
+      activeTapel: period.activeTapel,
+      activeSemester: period.activeSemester,
       unreadNotificationCount: unreadNotifs.length,
       recentNotifications: unreadNotifs.slice(-10).reverse()
     }

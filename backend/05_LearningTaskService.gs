@@ -180,6 +180,12 @@ function enrichPenugasanList(penugasanRows) {
  */
 function handleGetTeacherDashboard(auth) {
   assertRole(auth, ['Guru', 'Admin']);
+  const cacheKey = 'GURU_DASH_' + auth.userId;
+  const cached = getCachedData(cacheKey);
+  if (cached) {
+    return { message: 'Ringkasan dashboard guru dimuat (cache).', data: cached };
+  }
+
   const ctx = resolveLearningContext(auth);
   const allPenugasan = getTableRows(SHEETS.PENUGASAN_GURU).filter(p => p.STATUS === 'Aktif');
   const myPenugasan = auth.role === 'Guru'
@@ -210,18 +216,21 @@ function handleGetTeacherDashboard(auth) {
     jumlahTugas: tugas.filter(t => t.PENUGASAN_ID === item.penugasanId).length
   }));
 
+  const payloadData = {
+    stats: {
+      totalPenugasan: enriched.length,
+      totalMateri: materi.length,
+      totalSesi: sesi.length,
+      totalTugas: tugas.length,
+      pendingPenilaian: pendingSubmissions.length
+    },
+    penugasan: enriched
+  };
+  setCachedData('GURU_DASH_' + auth.userId, payloadData, APP_CONFIG.CACHE_TTL_DASHBOARD);
+
   return {
     message: 'Ringkasan dashboard guru berhasil dimuat.',
-    data: {
-      stats: {
-        totalPenugasan: enriched.length,
-        totalMateri: materi.length,
-        totalSesi: sesi.length,
-        totalTugas: tugas.length,
-        pendingPenilaian: pendingSubmissions.length
-      },
-      penugasan: enriched
-    }
+    data: payloadData
   };
 }
 
@@ -230,6 +239,12 @@ function handleGetTeacherDashboard(auth) {
  */
 function handleGetStudentHome(auth) {
   assertRole(auth, ['Siswa']);
+  const cacheKey = 'SISWA_HOME_' + auth.userId;
+  const cached = getCachedData(cacheKey);
+  if (cached) {
+    return { message: 'Beranda belajar dimuat (cache).', data: cached };
+  }
+
   const ctx = resolveLearningContext(auth);
   if (!ctx.siswaId || ctx.activeKelasIds.size === 0) {
     return {
@@ -306,20 +321,23 @@ function handleGetStudentHome(auth) {
     };
   });
 
+  const payloadData = {
+    kelasNama: activeKelasNames.join(', ') || '-',
+    stats: {
+      totalMapel: enriched.length,
+      materiSelesai: publishedMateri.filter(m => selesaiMateriSet.has(m.MATERI_ID)).length,
+      totalMateri: publishedMateri.length,
+      tugasBelumKumpul: publishedTugas.filter(t => !submittedTugasSet.has(t.TUGAS_ID)).length,
+      persentaseHadir: persentaseHadir
+    },
+    penugasan: enrichedWithCounts,
+    upcomingTasks: upcomingTasks
+  };
+  setCachedData('SISWA_HOME_' + auth.userId, payloadData, APP_CONFIG.CACHE_TTL_DASHBOARD);
+
   return {
     message: 'Beranda belajar siswa berhasil dimuat.',
-    data: {
-      kelasNama: activeKelasNames.join(', ') || '-',
-      stats: {
-        totalMapel: enriched.length,
-        materiSelesai: publishedMateri.filter(m => selesaiMateriSet.has(m.MATERI_ID)).length,
-        totalMateri: publishedMateri.length,
-        tugasBelumKumpul: publishedTugas.filter(t => !submittedTugasSet.has(t.TUGAS_ID)).length,
-        persentaseHadir: persentaseHadir
-      },
-      penugasan: enrichedWithCounts,
-      upcomingTasks: upcomingTasks
-    }
+    data: payloadData
   };
 }
 
@@ -507,6 +525,7 @@ function handleMaterialSave(auth, payload) {
   }
 
   invalidateAdminSummaryCache();
+  clearCachedData('GURU_DASH_' + auth.userId);
   writeAuditLog(auth.userId, materiId ? 'UPDATE_MATERI' : 'CREATE_MATERI', 'Learning', 'MATERI', targetMateriId, null, { judul, status }, 'Guru menyimpan materi pembelajaran');
 
   return {
@@ -652,6 +671,7 @@ function handleMaterialUpdateProgress(auth, payload) {
     }]);
   }
 
+  clearCachedData('SISWA_HOME_' + auth.userId);
   return {
     message: statusBaca === 'SELESAI' ? 'Materi ditandai selesai dipelajari!' : 'Progres baca dicatat.',
     data: { materiId, statusBaca }
@@ -832,6 +852,7 @@ function handleSaveSessionWithPresence(auth, payload) {
     }
   }
 
+  clearCachedData('GURU_DASH_' + auth.userId);
   writeAuditLog(auth.userId, sesiId ? 'UPDATE_PRESENSI' : 'CREATE_PRESENSI', 'Attendance', 'SESI_PEMBELAJARAN', targetSesiId, null, { pertemuanKe, topikJurnal, jumlahSiswa: records.length }, 'Guru menyimpan jurnal & presensi kelas');
 
   return {
@@ -1045,6 +1066,7 @@ function handleTaskSave(auth, payload) {
   }
 
   invalidateAdminSummaryCache();
+  clearCachedData('GURU_DASH_' + auth.userId);
   writeAuditLog(auth.userId, tugasId ? 'UPDATE_TUGAS' : 'CREATE_TUGAS', 'Tasks', 'TUGAS', targetTugasId, null, { judul, batasKumpulAt }, 'Guru menyimpan tugas');
 
   return {
@@ -1192,6 +1214,7 @@ function handleTaskSubmit(auth, payload) {
     UPDATED_AT: ts
   }]);
 
+  clearCachedData('SISWA_HOME_' + auth.userId);
   writeAuditLog(auth.userId, 'SUBMIT_TUGAS', 'Tasks', 'PENGUMPULAN', pengumpulanId, null, { tugasId, submisiKe: prevSubs.length + 1, status: statusSub }, 'Siswa mengumpulkan tugas');
 
   return {

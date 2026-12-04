@@ -32,9 +32,10 @@
     };
   </script>
 
-  <!-- Lucide Icons & SheetJS (.xlsx) -->
+  <!-- Lucide Icons, SheetJS (.xlsx) & Chart.js -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 
   <style>
     body { font-family: 'Inter', sans-serif; background-color: #F4F7FB; color: #1E293B; }
@@ -219,6 +220,13 @@
             <span id="tapel-label">Memuat periode...</span>
           </div>
 
+          <!-- Lonceng Notifikasi Interaktif -->
+          <button type="button" onclick="openNotificationsModal()" title="Notifikasi"
+            class="relative p-2 rounded-xl hover:bg-slate-100 text-slate-600 hover:text-navy transition">
+            <i data-lucide="bell" class="w-4 h-4"></i>
+            <span id="notif-badge" class="hidden absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">0</span>
+          </button>
+
           <!-- Profil Singkat -->
           <button type="button" onclick="navigateTo('profile')" class="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl hover:bg-slate-100 transition text-left">
             <div id="topbar-avatar" class="w-8 h-8 rounded-full bg-navy text-white font-display font-bold text-xs flex items-center justify-center shrink-0">AD</div>
@@ -297,7 +305,15 @@
       guruGradebookData: null,
       siswaAssessmentsList: [],
       activeExam: null,
-      siswaTranscript: null
+      siswaTranscript: null,
+      // State Tahap 6 (Notifikasi, Analitik, Wali Kelas, Audit, Pengaturan)
+      unreadNotifCount: 0,
+      notificationsList: [],
+      adminReportsTab: 'analitik',
+      adminAnalytics: null,
+      waliRecapData: null,
+      auditLogsList: [],
+      settingsList: []
     };
 
     function getApiUrl() {
@@ -571,33 +587,47 @@
       updateTopbarUser();
       renderSidebarMenu();
 
-      // Panggil bootstrap untuk periode aktif & validasi sesi
-      try {
-        const boot = await callApi('app.bootstrap');
-        if (boot.success && boot.data) {
-          STORE.activeTapel = boot.data.activeTapel;
-          STORE.activeSemester = boot.data.activeSemester;
-          if (boot.data.user) {
-            STORE.user = Object.assign({}, STORE.user, boot.data.user);
-            localStorage.setItem('ENAVIA_USER', JSON.stringify(STORE.user));
-          }
-          const tapelText = STORE.activeTapel
-            ? `${STORE.activeTapel.NAMA_TAHUN} • ${STORE.activeSemester ? STORE.activeSemester.KODE_SEMESTER : ''}`
-            : 'Periode belum diatur';
-          document.getElementById('tapel-label').textContent = tapelText;
-        }
-      } catch (e) {
-        // Ditangani oleh callApi jika 401
-      }
-
-      // Wajib Ganti Sandi saat login pertama atau pasca-reset
       if (STORE.user && STORE.user.wajibGantiSandi) {
         openForcedPasswordModal();
       }
 
       const defaultRoute = STORE.user.role === 'Admin' ? 'admin-dashboard'
         : (STORE.user.role === 'Guru' ? 'guru-dashboard' : 'siswa-home');
-      navigateTo(defaultRoute);
+
+      // Eksekusi paralel app.bootstrap & render halaman awal agar loading < 0,5 detik
+      const bootPromise = callApi('app.bootstrap').then(boot => {
+        if (boot.success && boot.data) {
+          STORE.activeTapel = boot.data.activeTapel;
+          STORE.activeSemester = boot.data.activeSemester;
+          STORE.unreadNotifCount = Number(boot.data.unreadNotificationCount || 0);
+          updateNotifBadge();
+          if (boot.data.user) {
+            STORE.user = Object.assign({}, STORE.user, boot.data.user);
+            localStorage.setItem('ENAVIA_USER', JSON.stringify(STORE.user));
+            if (STORE.user.wajibGantiSandi && document.getElementById('modal-overlay').classList.contains('hidden')) {
+              openForcedPasswordModal();
+            }
+          }
+          const tapelText = STORE.activeTapel
+            ? `${STORE.activeTapel.NAMA_TAHUN} • ${STORE.activeSemester ? STORE.activeSemester.KODE_SEMESTER : ''}`
+            : 'Periode belum diatur';
+          document.getElementById('tapel-label').textContent = tapelText;
+        }
+      }).catch(() => {});
+
+      await Promise.all([bootPromise, navigateTo(defaultRoute)]);
+    }
+
+    function updateNotifBadge() {
+      const badge = document.getElementById('notif-badge');
+      if (!badge) return;
+      const cnt = Number(STORE.unreadNotifCount || 0);
+      if (cnt > 0) {
+        badge.textContent = cnt > 99 ? '99+' : String(cnt);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
     }
 
     function updateTopbarUser() {
@@ -679,7 +709,7 @@
         { id: 'admin-users', label: 'Manajemen Pengguna', icon: 'users' },
         { id: 'admin-academic', label: 'Data Akademik', icon: 'graduation-cap' },
         { id: 'admin-subjects', label: 'Mapel & Penugasan', icon: 'book-open' },
-        { id: 'admin-reports', label: 'Laporan & Arsip', icon: 'bar-chart-3', badge: 'Tahap 6' },
+        { id: 'admin-reports', label: 'Laporan & Arsip', icon: 'bar-chart-3' },
         { id: 'profile', label: 'Profil & Sandi', icon: 'shield-check' }
       ],
       Guru: [
@@ -728,6 +758,7 @@
         'admin-users': ['Manajemen Pengguna', 'Admin / Akun & Import Massal'],
         'admin-academic': ['Data Akademik', 'Admin / Tahun Ajaran, Semester & Kelas'],
         'admin-subjects': ['Mapel & Penugasan Guru', 'Admin / Mata Pelajaran & Pembagian Tugas'],
+        'admin-reports': ['Laporan, Analitik & Pengarsipan', 'Admin / Grafik KPI, Rekap Wali, Audit & Arsip'],
         'guru-dashboard': ['Dashboard Guru', 'Guru / Ringkasan Mengajar'],
         'guru-classes': ['Kelas & Presensi', 'Guru / Jurnal Mengajar & Kehadiran Siswa'],
         'guru-materials': ['Materi & Tugas', 'Guru / Materi Multi-Rombel & Penilaian Tugas'],
@@ -746,6 +777,7 @@
       if (pageId === 'admin-users') return renderAdminUsersView();
       if (pageId === 'admin-academic') return renderAdminAcademicView();
       if (pageId === 'admin-subjects') return renderAdminSubjectsView();
+      if (pageId === 'admin-reports') return renderAdminReportsView();
       if (pageId === 'guru-dashboard') return renderGuruDashboard();
       if (pageId === 'guru-classes') return renderGuruClassesView();
       if (pageId === 'guru-materials') return renderGuruMaterialsView();
@@ -2355,26 +2387,31 @@
     // VIEW GURU 2: KELAS, JURNAL MENGAJAR & PRESENSI SISWA
     // ========================================================================
     async function renderGuruClassesView() {
-      renderSkeleton();
+      const list = await ensureGuruPenugasanLoaded().catch(() => []);
+      if (list.length === 0) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
+        return;
+      }
+      if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
+        STORE.selectedGuruPenugasanId = list[0].penugasanId;
+      }
+      const cacheKey = `CACHE_GURU_CLS_${STORE.selectedGuruPenugasanId}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        STORE.guruAttendanceData = JSON.parse(cached);
+        paintGuruClassesView();
+      } else {
+        renderSkeleton();
+      }
       try {
-        const list = await ensureGuruPenugasanLoaded();
-        if (list.length === 0) {
-          document.getElementById('main-content').innerHTML = `
-            <div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">
-              Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.
-            </div>`;
-          return;
-        }
-        if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
-          STORE.selectedGuruPenugasanId = list[0].penugasanId;
-        }
         const res = await callApi('attendance.getClassAttendance', { penugasanId: STORE.selectedGuruPenugasanId });
         if (res.success && res.data) {
           STORE.guruAttendanceData = res.data;
+          sessionStorage.setItem(cacheKey, JSON.stringify(res.data));
           if (STORE.activePage === 'guru-classes') paintGuruClassesView();
         }
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -2568,26 +2605,35 @@
     // VIEW GURU 3: MATERI (MULTI-ROMBEL) & TUGAS + PENILAIAN
     // ========================================================================
     async function renderGuruMaterialsView() {
-      renderSkeleton();
+      const list = await ensureGuruPenugasanLoaded().catch(() => []);
+      if (list.length === 0) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
+        return;
+      }
+      if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
+        STORE.selectedGuruPenugasanId = list[0].penugasanId;
+      }
+      const cacheKey = `CACHE_GURU_MAT_${STORE.selectedGuruPenugasanId}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const d = JSON.parse(cached);
+        STORE.guruMaterialsList = d.materi || [];
+        STORE.guruTasksList = d.tugas || [];
+        paintGuruMaterialsView();
+      } else {
+        renderSkeleton();
+      }
       try {
-        const list = await ensureGuruPenugasanLoaded();
-        if (list.length === 0) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
-          return;
-        }
-        if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
-          STORE.selectedGuruPenugasanId = list[0].penugasanId;
-        }
-
         const [matRes, taskRes] = await Promise.all([
           callApi('material.listByPenugasan', { penugasanId: STORE.selectedGuruPenugasanId }),
           callApi('task.listByPenugasan', { penugasanId: STORE.selectedGuruPenugasanId })
         ]);
         STORE.guruMaterialsList = matRes.data?.materi || [];
         STORE.guruTasksList = taskRes.data?.tugas || [];
+        sessionStorage.setItem(cacheKey, JSON.stringify({ materi: STORE.guruMaterialsList, tugas: STORE.guruTasksList }));
         if (STORE.activePage === 'guru-materials') paintGuruMaterialsView();
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -3092,21 +3138,34 @@
     // VIEW SISWA 2: MATERI & PROGRES, TUGAS & KEHADIRAN
     // ========================================================================
     async function renderSiswaMaterialsView() {
-      renderSkeleton();
+      if (!STORE.siswaHome) {
+        const cachedHome = sessionStorage.getItem('CACHE_SISWA_HOME');
+        if (cachedHome) STORE.siswaHome = JSON.parse(cachedHome);
+        else {
+          const homeRes = await callApi('learning.getStudentHome').catch(() => null);
+          if (homeRes?.success && homeRes.data) STORE.siswaHome = homeRes.data;
+        }
+      }
+      const mapelList = STORE.siswaHome?.penugasan || [];
+      if (mapelList.length === 0) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Anda belum terdaftar pada kelas atau mata pelajaran aktif.</div>`;
+        return;
+      }
+      if (!STORE.selectedSiswaPenugasanId || !mapelList.some(p => p.penugasanId === STORE.selectedSiswaPenugasanId)) {
+        STORE.selectedSiswaPenugasanId = mapelList[0].penugasanId;
+      }
+      const cacheKey = `CACHE_SISWA_MAT_${STORE.selectedSiswaPenugasanId}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const d = JSON.parse(cached);
+        STORE.siswaMaterialsList = d.m || [];
+        STORE.siswaTasksList = d.t || [];
+        STORE.siswaAttendanceData = d.a || { summary: {}, history: [] };
+        paintSiswaMaterialsView();
+      } else {
+        renderSkeleton();
+      }
       try {
-        if (!STORE.siswaHome) {
-          const homeRes = await callApi('learning.getStudentHome');
-          if (homeRes.success && homeRes.data) STORE.siswaHome = homeRes.data;
-        }
-        const mapelList = STORE.siswaHome?.penugasan || [];
-        if (mapelList.length === 0) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Anda belum terdaftar pada kelas atau mata pelajaran aktif.</div>`;
-          return;
-        }
-        if (!STORE.selectedSiswaPenugasanId || !mapelList.some(p => p.penugasanId === STORE.selectedSiswaPenugasanId)) {
-          STORE.selectedSiswaPenugasanId = mapelList[0].penugasanId;
-        }
-
         const [matRes, taskRes, attRes] = await Promise.all([
           callApi('material.listByPenugasan', { penugasanId: STORE.selectedSiswaPenugasanId }),
           callApi('task.listByPenugasan', { penugasanId: STORE.selectedSiswaPenugasanId }),
@@ -3115,9 +3174,10 @@
         STORE.siswaMaterialsList = matRes.data?.materi || [];
         STORE.siswaTasksList = taskRes.data?.tugas || [];
         STORE.siswaAttendanceData = attRes.data || { summary: {}, history: [] };
+        sessionStorage.setItem(cacheKey, JSON.stringify({ m: STORE.siswaMaterialsList, t: STORE.siswaTasksList, a: STORE.siswaAttendanceData }));
         if (STORE.activePage === 'siswa-materials') paintSiswaMaterialsView();
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -3375,18 +3435,27 @@
     // VIEW GURU 4 (TAHAP 5): BANK SOAL, ASESMEN, KOREKSI & BUKU NILAI
     // ========================================================================
     async function renderGuruAssessmentsView() {
-      renderSkeleton();
+      const list = await ensureGuruPenugasanLoaded().catch(() => []);
+      if (list.length === 0) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
+        return;
+      }
+      if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
+        STORE.selectedGuruPenugasanId = list[0].penugasanId;
+      }
+      const activeP = list.find(p => p.penugasanId === STORE.selectedGuruPenugasanId);
+      const cacheKey = `CACHE_GURU_ASM_${activeP.penugasanId}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        const d = JSON.parse(cached);
+        STORE.guruQuestionsList = d.q || [];
+        STORE.guruAssessmentsList = d.a || [];
+        STORE.guruGradebookData = d.g || { config: {}, rows: [] };
+        paintGuruAssessmentsView();
+      } else {
+        renderSkeleton();
+      }
       try {
-        const list = await ensureGuruPenugasanLoaded();
-        if (list.length === 0) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
-          return;
-        }
-        if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
-          STORE.selectedGuruPenugasanId = list[0].penugasanId;
-        }
-        const activeP = list.find(p => p.penugasanId === STORE.selectedGuruPenugasanId);
-
         const [qRes, aRes, gRes] = await Promise.all([
           callApi('question.list', { mapelId: activeP.mapelId }),
           callApi('assessment.listByPenugasan', { penugasanId: activeP.penugasanId }),
@@ -3395,9 +3464,10 @@
         STORE.guruQuestionsList = qRes.data?.questions || [];
         STORE.guruAssessmentsList = aRes.data?.asesmen || [];
         STORE.guruGradebookData = gRes.data || { config: {}, rows: [] };
+        sessionStorage.setItem(cacheKey, JSON.stringify({ q: STORE.guruQuestionsList, a: STORE.guruAssessmentsList, g: STORE.guruGradebookData }));
         if (STORE.activePage === 'guru-assessments') paintGuruAssessmentsView();
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -3911,25 +3981,37 @@
     // VIEW SISWA 3 (TAHAP 5): KUIS & UJIAN + EXAM PLAYER ANTI-CURANG
     // ========================================================================
     async function renderSiswaExamsView() {
-      renderSkeleton();
+      if (!STORE.siswaHome) {
+        const cachedHome = sessionStorage.getItem('CACHE_SISWA_HOME');
+        if (cachedHome) STORE.siswaHome = JSON.parse(cachedHome);
+        else {
+          const homeRes = await callApi('learning.getStudentHome').catch(() => null);
+          if (homeRes?.success && homeRes.data) STORE.siswaHome = homeRes.data;
+        }
+      }
+      const mapelList = STORE.siswaHome?.penugasan || [];
+      if (mapelList.length === 0) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Anda belum terdaftar pada kelas atau mata pelajaran aktif.</div>`;
+        return;
+      }
+      if (!STORE.selectedSiswaPenugasanId || !mapelList.some(p => p.penugasanId === STORE.selectedSiswaPenugasanId)) {
+        STORE.selectedSiswaPenugasanId = mapelList[0].penugasanId;
+      }
+      const cacheKey = `CACHE_SISWA_EXM_${STORE.selectedSiswaPenugasanId}`;
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        STORE.siswaAssessmentsList = JSON.parse(cached);
+        paintSiswaExamsView();
+      } else {
+        renderSkeleton();
+      }
       try {
-        if (!STORE.siswaHome) {
-          const homeRes = await callApi('learning.getStudentHome');
-          if (homeRes.success && homeRes.data) STORE.siswaHome = homeRes.data;
-        }
-        const mapelList = STORE.siswaHome?.penugasan || [];
-        if (mapelList.length === 0) {
-          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Anda belum terdaftar pada kelas atau mata pelajaran aktif.</div>`;
-          return;
-        }
-        if (!STORE.selectedSiswaPenugasanId || !mapelList.some(p => p.penugasanId === STORE.selectedSiswaPenugasanId)) {
-          STORE.selectedSiswaPenugasanId = mapelList[0].penugasanId;
-        }
         const res = await callApi('assessment.listByPenugasan', { penugasanId: STORE.selectedSiswaPenugasanId });
         STORE.siswaAssessmentsList = res.data?.asesmen || [];
+        sessionStorage.setItem(cacheKey, JSON.stringify(STORE.siswaAssessmentsList));
         if (STORE.activePage === 'siswa-exams') paintSiswaExamsView();
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
       }
     }
 
@@ -4185,15 +4267,30 @@
     // VIEW SISWA 4 (TAHAP 5): HASIL BELAJAR & TRANSKRIP NILAI
     // ========================================================================
     async function renderSiswaResultsView() {
-      renderSkeleton();
+      const cached = sessionStorage.getItem('CACHE_SISWA_RESULTS');
+      if (cached) {
+        STORE.siswaTranscript = JSON.parse(cached);
+        paintSiswaResultsView();
+      } else {
+        renderSkeleton();
+      }
       try {
         const res = await callApi('grading.getStudentTranscript');
         if (res.success && res.data) {
           STORE.siswaTranscript = res.data;
+          sessionStorage.setItem('CACHE_SISWA_RESULTS', JSON.stringify(res.data));
           if (STORE.activePage === 'siswa-results') paintSiswaResultsView();
         }
       } catch (e) {
-        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    let _CHART_INSTANCES = {};
+    function destroyChart(id) {
+      if (_CHART_INSTANCES[id]) {
+        _CHART_INSTANCES[id].destroy();
+        delete _CHART_INSTANCES[id];
       }
     }
 
@@ -4217,6 +4314,13 @@
               <p class="font-display text-3xl font-extrabold text-emerald-600 mt-1">${d.mapelTuntas || 0} Mapel</p>
             </div>
           </div>
+
+          ${subjects.length > 0 ? `
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+              <h4 class="font-display font-bold text-sm text-navy mb-3">Grafik Progres Nilai &amp; Kehadiran per Mata Pelajaran</h4>
+              <div class="h-56"><canvas id="chart-siswa-progress"></canvas></div>
+            </div>
+          ` : ''}
 
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             ${subjects.length === 0 ? `<div class="col-span-full bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada data nilai mata pelajaran.</div>` : subjects.map(s => `
@@ -4250,6 +4354,351 @@
         </div>
       `;
       lucide.createIcons();
+
+      if (subjects.length > 0 && typeof Chart !== 'undefined') {
+        destroyChart('siswa-progress');
+        const ctx = document.getElementById('chart-siswa-progress')?.getContext('2d');
+        if (ctx) {
+          _CHART_INSTANCES['siswa-progress'] = new Chart(ctx, {
+            type: 'bar',
+            data: {
+              labels: subjects.map(s => s.kodeMapel || s.namaMapel),
+              datasets: [
+                { label: 'Nilai Akhir Terbit', data: subjects.map(s => s.nilaiAkhir ?? 0), backgroundColor: '#258BD8', borderRadius: 6 },
+                { label: 'Kehadiran (%)', data: subjects.map(s => s.persenHadir ?? 100), backgroundColor: '#38BBD1', borderRadius: 6 }
+              ]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100 } } }
+          });
+        }
+      }
+    }
+
+    // ========================================================================
+    // TAHAP 6: LONCENG NOTIFIKASI INTERAKTIF (SEMUA PERAN)
+    // ========================================================================
+    async function openNotificationsModal() {
+      openModal('Notifikasi Sistem', `<div class="h-32 rounded-xl skeleton"></div>`, { maxWidth: 'max-w-md' });
+      try {
+        const res = await callApi('notification.list');
+        const list = res.data?.notifications || [];
+        STORE.unreadNotifCount = Number(res.data?.unreadCount || 0);
+        updateNotifBadge();
+
+        document.getElementById('modal-body').innerHTML = `
+          <div class="space-y-3 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-navy">${STORE.unreadNotifCount} belum dibaca</span>
+              ${STORE.unreadNotifCount > 0 ? `<button type="button" onclick="markNotificationsRead(true)" class="text-dblue font-bold hover:underline">Tandai Semua Dibaca</button>` : ''}
+            </div>
+            <div class="max-h-72 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
+              ${list.length === 0 ? `<p class="p-8 text-center text-slate-400">Belum ada notifikasi.</p>` : list.map(n => {
+                const unread = String(n.statusBaca).toUpperCase() !== 'DIBACA';
+                return `
+                  <div class="p-3.5 ${unread ? 'bg-blue-50/60' : 'bg-white'} space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-bold text-navy">${escapeHtml(n.judul)}</span>
+                      <span class="text-[10px] font-mono text-slate-400">${escapeHtml(formatDateShort(n.createdAt))}</span>
+                    </div>
+                    <p class="text-slate-600">${escapeHtml(n.pesan)}</p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      } catch (e) {
+        document.getElementById('modal-body').innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(e.message)}</p>`;
+      }
+    }
+
+    async function markNotificationsRead(markAll) {
+      const res = await callApi('notification.markRead', { markAll });
+      if (res.success) {
+        STORE.unreadNotifCount = 0;
+        updateNotifBadge();
+        showToast(res.message, 'success');
+        openNotificationsModal();
+      }
+    }
+
+    // ========================================================================
+    // VIEW ADMIN 5 (TAHAP 6): LAPORAN, ANALITIK CHART.JS, WALI KELAS, AUDIT & ARSIP
+    // ========================================================================
+    async function renderAdminReportsView() {
+      const cached = sessionStorage.getItem('CACHE_ADMIN_REPORTS');
+      if (cached) {
+        const d = JSON.parse(cached);
+        STORE.adminAnalytics = d.analytics;
+        STORE.waliRecapData = d.wali;
+        STORE.auditLogsList = d.audit;
+        STORE.settingsList = d.settings;
+        paintAdminReportsView();
+      } else {
+        renderSkeleton();
+      }
+
+      try {
+        const [anRes, wkRes, auRes, stRes, acRes] = await Promise.all([
+          callApi('report.getAnalyticsDashboard'),
+          callApi('report.getWaliKelasRecap', { kelasId: STORE.waliRecapData?.selectedKelas?.kelasId || '' }),
+          callApi('audit.list', { limit: 100 }),
+          callApi('settings.list'),
+          loadAcademicMaster(false)
+        ]);
+        STORE.adminAnalytics = anRes.data || {};
+        STORE.waliRecapData = wkRes.data || {};
+        STORE.auditLogsList = auRes.data?.logs || [];
+        STORE.settingsList = stRes.data?.settings || [];
+        sessionStorage.setItem('CACHE_ADMIN_REPORTS', JSON.stringify({
+          analytics: STORE.adminAnalytics,
+          wali: STORE.waliRecapData,
+          audit: STORE.auditLogsList,
+          settings: STORE.settingsList
+        }));
+        if (STORE.activePage === 'admin-reports') paintAdminReportsView();
+      } catch (e) {
+        if (!cached) document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function paintAdminReportsView() {
+      const tab = STORE.adminReportsTab || 'analitik';
+      const an = STORE.adminAnalytics || { studentsPerClass: [], contentActivity: {}, avgByMapel: [] };
+      const wk = STORE.waliRecapData || { availableClasses: [], selectedKelas: null, subjects: [], students: [] };
+      const logs = STORE.auditLogsList || [];
+      const settings = STORE.settingsList || [];
+      const tapelList = STORE.academicMaster?.tapel || [];
+
+      const analitikHtml = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <h4 class="font-display font-bold text-sm text-navy mb-3">Sebaran Siswa Aktif per Kelas</h4>
+            <div class="h-64"><canvas id="chart-admin-classes"></canvas></div>
+          </div>
+          <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <h4 class="font-display font-bold text-sm text-navy mb-3">Aktivitas Konten Pembelajaran</h4>
+            <div class="h-64"><canvas id="chart-admin-content"></canvas></div>
+          </div>
+        </div>
+      `;
+
+      const waliHtml = `
+        <div class="space-y-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex items-center gap-2">
+              <label class="font-bold text-navy">Pilih Kelas:</label>
+              <select onchange="reloadWaliRecap(this.value)" class="p-2 border border-slate-200 rounded-xl bg-white font-semibold">
+                ${(wk.availableClasses || []).map(c => `<option value="${c.kelasId}" ${c.kelasId === wk.selectedKelas?.kelasId ? 'selected' : ''}>${escapeHtml(c.namaKelas)}</option>`).join('')}
+              </select>
+            </div>
+            <button type="button" onclick="exportWaliRecapExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold flex items-center gap-1.5">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Ekspor Rekap Wali (.xlsx)
+            </button>
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
+                  <tr>
+                    <th class="px-4 py-3 font-semibold">Siswa</th>
+                    ${(wk.subjects || []).map(s => `<th class="px-3 py-3 text-center font-semibold">${escapeHtml(s.kodeMapel)}</th>`).join('')}
+                    <th class="px-3 py-3 text-center font-semibold text-navy">Rata-Rata</th>
+                    <th class="px-4 py-3 text-right font-semibold">Hadir</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${(wk.students || []).length === 0 ? `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-400">Belum ada data rekap pada kelas ini.</td></tr>` : wk.students.map(st => `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="px-4 py-2.5"><p class="font-bold text-navy">${escapeHtml(st.namaLengkap)}</p><p class="text-[10px] font-mono text-slate-400">${escapeHtml(st.nis)}</p></td>
+                      ${(wk.subjects || []).map(s => {
+                        const sc = st.scores?.[s.penugasanId];
+                        return `<td class="px-3 py-2.5 text-center font-mono ${sc?.tuntas ? 'text-navy' : 'text-rose-600 font-bold'}">${sc ? sc.nilaiAkhir : 0}</td>`;
+                      }).join('')}
+                      <td class="px-3 py-2.5 text-center font-display font-extrabold text-dblue">${st.rataRataUmum}</td>
+                      <td class="px-4 py-2.5 text-right font-mono">${st.rataRataHadir}%</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const auditHtml = `
+        <div class="space-y-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap gap-2 text-xs">
+            <input id="audit-search-q" type="text" oninput="filterAuditRows()" placeholder="Cari aksi, user, atau keterangan..." class="flex-1 min-w-[200px] p-2.5 border border-slate-200 rounded-xl outline-none focus:border-dblue" />
+          </div>
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="max-h-[480px] overflow-y-auto divide-y divide-slate-100 text-xs">
+              ${logs.map(l => `
+                <div data-audit-search="${escapeHtml((l.aksi + ' ' + l.modul + ' ' + l.namaUser + ' ' + l.keterangan).toLowerCase())}" class="audit-row px-5 py-3 flex items-start justify-between gap-3">
+                  <div>
+                    <span class="px-2 py-0.5 rounded bg-blue-50 text-dblue font-mono font-bold text-[10px]">${escapeHtml(l.aksi)}</span>
+                    <span class="font-bold text-navy ml-1.5">${escapeHtml(l.namaUser)}</span>
+                    <span class="text-[10px] text-slate-400 ml-1">(${escapeHtml(l.modul)})</span>
+                    <p class="text-slate-600 mt-0.5">${escapeHtml(l.keterangan)}</p>
+                  </div>
+                  <span class="text-[10px] font-mono text-slate-400 shrink-0">${escapeHtml(formatDateShort(l.createdAt))}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+
+      const arsipHtml = `
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+          <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-4">
+            <h4 class="font-display font-bold text-sm text-navy">Pengaturan Sistem (PENGATURAN)</h4>
+            <form onsubmit="submitSystemSettings(event)" class="space-y-3">
+              ${settings.map(s => `
+                <div>
+                  <label class="font-bold text-navy block mb-1">${escapeHtml(s.kunci)} <span class="font-normal text-slate-400">— ${escapeHtml(s.keterangan)}</span></label>
+                  <input data-setting-key="${escapeHtml(s.kunci)}" value="${escapeHtml(s.nilai)}" class="setting-input w-full p-2.5 border border-slate-200 rounded-xl font-mono" />
+                </div>
+              `).join('')}
+              <button id="btn-save-settings" type="submit" class="px-5 py-2.5 rounded-xl bg-dblue text-white font-bold">Simpan Pengaturan</button>
+            </form>
+          </div>
+
+          <div class="space-y-5">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3">
+              <h4 class="font-display font-bold text-sm text-navy">Backup Otomatis Google Drive (Retensi 12 Salinan)</h4>
+              <p class="text-slate-500">Cadangkan Spreadsheet Operasional &amp; Arsip ke subfolder <code>E-NAVIA_STORAGE/Backup_Otomatis</code>.</p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="triggerManualBackup()" class="px-4 py-2.5 rounded-xl bg-navy text-white font-bold">Backup Manual Sekarang</button>
+                <button type="button" onclick="setupWeeklyBackupTrigger()" class="px-4 py-2.5 rounded-xl bg-blue-50 text-dblue font-bold hover:bg-blue-100">Aktifkan Trigger Mingguan</button>
+              </div>
+            </div>
+
+            <div class="bg-white p-5 rounded-2xl border border-rose-200 shadow-xs space-y-3">
+              <h4 class="font-display font-bold text-sm text-rose-700">One-Click Archive (6 Langkah Atomik)</h4>
+              <p class="text-slate-600 leading-relaxed">Memindahkan data transaksi Tahun Ajaran berstatus <b>Nonaktif</b> ke Spreadsheet Arsip dengan validasi checksum &amp; backup pra-arsip.</p>
+              <div class="flex flex-wrap gap-2">
+                <select id="archive-tapel-select" class="flex-1 p-2.5 border border-slate-200 rounded-xl bg-white">
+                  ${tapelList.filter(t => t.STATUS !== 'Aktif').map(t => `<option value="${t.TAHUN_ID}">${escapeHtml(t.NAMA_TAHUN)} (Nonaktif)</option>`).join('') || '<option value="">Tidak ada Tahun Ajaran Nonaktif</option>'}
+                </select>
+                <button type="button" onclick="confirmOneClickArchive()" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold">Arsipkan Tahun</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-5">
+          <div class="inline-flex flex-wrap p-1 rounded-2xl bg-white border border-slate-200/80 shadow-xs text-xs font-bold gap-1">
+            <button type="button" onclick="STORE.adminReportsTab='analitik'; paintAdminReportsView();" class="px-4 py-2 rounded-xl transition ${tab === 'analitik' ? 'bg-navy text-white' : 'text-slate-500 hover:text-navy'}">Analitik KPI</button>
+            <button type="button" onclick="STORE.adminReportsTab='wali'; paintAdminReportsView();" class="px-4 py-2 rounded-xl transition ${tab === 'wali' ? 'bg-navy text-white' : 'text-slate-500 hover:text-navy'}">Rekap Wali Kelas</button>
+            <button type="button" onclick="STORE.adminReportsTab='audit'; paintAdminReportsView();" class="px-4 py-2 rounded-xl transition ${tab === 'audit' ? 'bg-navy text-white' : 'text-slate-500 hover:text-navy'}">Audit Log (${logs.length})</button>
+            <button type="button" onclick="STORE.adminReportsTab='arsip'; paintAdminReportsView();" class="px-4 py-2 rounded-xl transition ${tab === 'arsip' ? 'bg-navy text-white' : 'text-slate-500 hover:text-navy'}">Pengaturan &amp; Arsip</button>
+          </div>
+          ${tab === 'analitik' ? analitikHtml : (tab === 'wali' ? waliHtml : (tab === 'audit' ? auditHtml : arsipHtml))}
+        </div>
+      `;
+      lucide.createIcons();
+
+      if (tab === 'analitik' && typeof Chart !== 'undefined') {
+        destroyChart('admin-classes');
+        destroyChart('admin-content');
+        const c1 = document.getElementById('chart-admin-classes')?.getContext('2d');
+        if (c1) {
+          _CHART_INSTANCES['admin-classes'] = new Chart(c1, {
+            type: 'bar',
+            data: {
+              labels: (an.studentsPerClass || []).map(x => x.namaKelas),
+              datasets: [{ label: 'Siswa Aktif', data: (an.studentsPerClass || []).map(x => x.jumlahSiswa), backgroundColor: '#258BD8', borderRadius: 6 }]
+            },
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true } } }
+          });
+        }
+        const c2 = document.getElementById('chart-admin-content')?.getContext('2d');
+        if (c2) {
+          const act = an.contentActivity || {};
+          _CHART_INSTANCES['admin-content'] = new Chart(c2, {
+            type: 'doughnut',
+            data: {
+              labels: ['Materi', 'Sesi Jurnal', 'Tugas', 'Asesmen'],
+              datasets: [{ data: [act.materi || 0, act.sesi || 0, act.tugas || 0, act.asesmen || 0], backgroundColor: ['#142C50', '#258BD8', '#38BBD1', '#F2B84B'] }]
+            },
+            options: { responsive: true, maintainAspectRatio: false }
+          });
+        }
+      }
+    }
+
+    async function reloadWaliRecap(kelasId) {
+      const res = await callApi('report.getWaliKelasRecap', { kelasId });
+      if (res.success && res.data) {
+        STORE.waliRecapData = res.data;
+        paintAdminReportsView();
+      }
+    }
+
+    function exportWaliRecapExcel() {
+      const wk = STORE.waliRecapData;
+      if (!wk || !wk.students || wk.students.length === 0) return showToast('Tidak ada data rekap untuk diekspor.', 'warning');
+      const rows = wk.students.map((st, idx) => {
+        const obj = { No: idx + 1, NIS: st.nis, Nama_Siswa: st.namaLengkap };
+        (wk.subjects || []).forEach(s => { obj[s.kodeMapel] = st.scores?.[s.penugasanId]?.nilaiAkhir ?? 0; });
+        obj.Rata_Rata = st.rataRataUmum;
+        obj.Kehadiran_Persen = st.rataRataHadir;
+        return obj;
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Wali_Kelas');
+      XLSX.writeFile(wb, `Rekap_Wali_Kelas_${wk.selectedKelas?.namaKelas || 'ENAVIA'}.xlsx`);
+    }
+
+    function filterAuditRows() {
+      const q = (document.getElementById('audit-search-q')?.value || '').trim().toLowerCase();
+      document.querySelectorAll('.audit-row').forEach(el => {
+        el.style.display = el.dataset.auditSearch.includes(q) ? 'flex' : 'none';
+      });
+    }
+
+    async function submitSystemSettings(e) {
+      e.preventDefault();
+      const items = Array.from(document.querySelectorAll('.setting-input')).map(el => ({
+        kunci: el.dataset.settingKey,
+        nilai: el.value.trim()
+      }));
+      const res = await callApi('settings.save', { items });
+      showToast(res.message, res.success ? 'success' : 'error');
+      if (res.success) renderAdminReportsView();
+    }
+
+    async function triggerManualBackup() {
+      const res = await callApi('archive.runManualBackup');
+      showToast(res.message, res.success ? 'success' : 'error');
+    }
+
+    async function setupWeeklyBackupTrigger() {
+      const res = await callApi('archive.setupWeeklyTrigger');
+      showToast(res.message, res.success ? 'success' : 'error');
+    }
+
+    function confirmOneClickArchive() {
+      const tahunId = document.getElementById('archive-tapel-select')?.value;
+      if (!tahunId) return showToast('Pilih Tahun Ajaran berstatus Nonaktif terlebih dahulu.', 'warning');
+      openConfirmDialog({
+        title: 'Jalankan One-Click Archive?',
+        message: 'Sistem akan masuk mode pemeliharaan sementara, membuat backup pra-arsip, memindahkan data transaksi ke Spreadsheet Arsip, memvalidasi checksum, lalu membersihkan data operasional.',
+        confirmText: 'Ya, Arsipkan Sekarang',
+        danger: true,
+        onConfirm: async () => {
+          const res = await callApi('archive.runOneClick', { tahunId });
+          showToast(res.message, res.success ? 'success' : 'error');
+          if (res.success) {
+            sessionStorage.clear();
+            renderAdminReportsView();
+          }
+        }
+      });
     }
 
     // ========================================================================
