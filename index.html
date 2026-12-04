@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>E-NAVIA v2.0 — SMPN 1 Panawangan</title>
   <meta name="theme-color" content="#142C50" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="assets/Logo E-NAVIA.png" />
+  <link rel="apple-touch-icon" href="assets/Logo E-NAVIA.png" />
 
   <!-- Fonts: Manrope (Heading) & Inter (Body/UI) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -258,7 +263,7 @@
     </div>
   </div>
 
-  <div id="toast-container" class="fixed bottom-5 right-5 z-[60] space-y-2 max-w-sm w-full pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-4 right-4 left-4 sm:left-auto z-[60] space-y-2 sm:max-w-sm pointer-events-none"></div>
 
   <!-- ====================================================================== -->
   <!-- 4. LOGIKA APLIKASI SPA (CORE, API CLIENT, STORE, ROUTER, VIEWS)        -->
@@ -269,7 +274,7 @@
      * KONFIGURASI UTAMA (TEMPEL URL /exec WEB APP APPS SCRIPT ANDA DI SINI)
      * ========================================================================
      */
-    const DEFAULT_API_URL = ''; // Contoh: 'https://script.google.com/macros/s/AKfycb.../exec'
+    const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbxZTwkbDUDVXFzauT5ql3nwBq_hjtpt7HEReLioFWw3_tlMuICCyw2pkhho7kPyFEyp-g/exec'; // Contoh: 'https://script.google.com/macros/s/AKfycb.../exec'
 
     const STORE = {
       token: localStorage.getItem('ENAVIA_TOKEN') || '',
@@ -4794,6 +4799,9 @@
     // ========================================================================
     window.addEventListener('DOMContentLoaded', () => {
       lucide.createIcons();
+      if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      }
       if (STORE.token && STORE.user) {
         enterAppShell();
       } else {

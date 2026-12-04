@@ -1,0 +1,26 @@
+{
+  "name": "E-NAVIA — SMPN 1 Panawangan",
+  "short_name": "E-NAVIA",
+  "description": "ESPANSA Network for Academic Vision, Innovation & Achievement",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#142C50",
+  "background_color": "#F4F7FB",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "assets/Logo E-NAVIA.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/Logo E-NAVIA.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
