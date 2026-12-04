@@ -247,6 +247,52 @@ function dispatchAction(action, token, payload, requestId) {
     case 'comment.add':
       return handleCommentAdd(auth, payload);
 
+    // --- Modul Bank Soal, Asesmen & Buku Nilai (Tahap 5) ---
+    case 'question.list':
+      return handleQuestionList(auth, payload);
+
+    case 'question.save':
+      return handleQuestionSave(auth, payload);
+
+    case 'question.delete':
+      return handleQuestionDelete(auth, payload);
+
+    case 'question.importBatch':
+      return handleQuestionImportBatch(auth, payload);
+
+    case 'assessment.listByPenugasan':
+      return handleAssessmentListByPenugasan(auth, payload);
+
+    case 'assessment.save':
+      return handleAssessmentSave(auth, payload);
+
+    case 'assessment.delete':
+      return handleAssessmentDelete(auth, payload);
+
+    case 'assessment.startAttempt':
+      return handleAssessmentStartAttempt(auth, payload);
+
+    case 'assessment.syncAnswers':
+      return handleAssessmentSyncAnswers(auth, payload);
+
+    case 'assessment.submitAttempt':
+      return handleAssessmentSubmitAttempt(auth, payload);
+
+    case 'assessment.listResultsForTeacher':
+      return handleAssessmentListResultsForTeacher(auth, payload);
+
+    case 'assessment.gradeEssayAnswer':
+      return handleAssessmentGradeEssayAnswer(auth, payload);
+
+    case 'grading.getGradebook':
+      return handleGradingGetGradebook(auth, payload);
+
+    case 'grading.publishFinalGrades':
+      return handleGradingPublishFinalGrades(auth, payload);
+
+    case 'grading.getStudentTranscript':
+      return handleGradingGetStudentTranscript(auth);
+
     default:
       throw new AppError(
         ERR_CODE.NOT_FOUND,

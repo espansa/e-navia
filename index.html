@@ -288,7 +288,16 @@
       siswaMaterialsTab: 'materi',
       siswaMaterialsList: [],
       siswaTasksList: [],
-      siswaAttendanceData: null
+      siswaAttendanceData: null,
+      // State Tahap 5 (Bank Soal, Asesmen, Exam Player, Buku Nilai & Transkrip)
+      guruAssessmentsTab: 'bank',
+      guruQuestionsList: [],
+      parsedQuestionImportRows: [],
+      guruAssessmentsList: [],
+      guruGradebookData: null,
+      siswaAssessmentsList: [],
+      activeExam: null,
+      siswaTranscript: null
     };
 
     function getApiUrl() {
@@ -521,6 +530,13 @@
       STORE.siswaMaterialsList = [];
       STORE.siswaTasksList = [];
       STORE.siswaAttendanceData = null;
+      STORE.guruQuestionsList = [];
+      STORE.parsedQuestionImportRows = [];
+      STORE.guruAssessmentsList = [];
+      STORE.guruGradebookData = null;
+      STORE.siswaAssessmentsList = [];
+      STORE.activeExam = null;
+      STORE.siswaTranscript = null;
       localStorage.removeItem('ENAVIA_TOKEN');
       localStorage.removeItem('ENAVIA_USER');
       sessionStorage.clear();
@@ -670,14 +686,14 @@
         { id: 'guru-dashboard', label: 'Dashboard Guru', icon: 'layout-dashboard' },
         { id: 'guru-classes', label: 'Kelas & Presensi', icon: 'clipboard-check' },
         { id: 'guru-materials', label: 'Materi & Tugas', icon: 'folder-open' },
-        { id: 'guru-assessments', label: 'Bank Soal & Kuis', icon: 'file-check-2', badge: 'Tahap 5' },
+        { id: 'guru-assessments', label: 'Bank Soal & Nilai', icon: 'file-check-2' },
         { id: 'profile', label: 'Profil & Sandi', icon: 'shield-check' }
       ],
       Siswa: [
         { id: 'siswa-home', label: 'Beranda Belajar', icon: 'home' },
         { id: 'siswa-materials', label: 'Materi & Tugas', icon: 'book-marked' },
-        { id: 'siswa-exams', label: 'Kuis & Ujian', icon: 'pen-tool', badge: 'Tahap 5' },
-        { id: 'siswa-results', label: 'Hasil Belajar', icon: 'award', badge: 'Tahap 5' },
+        { id: 'siswa-exams', label: 'Kuis & Ujian', icon: 'pen-tool' },
+        { id: 'siswa-results', label: 'Hasil Belajar', icon: 'award' },
         { id: 'profile', label: 'Profil & Sandi', icon: 'user-circle' }
       ]
     };
@@ -715,8 +731,11 @@
         'guru-dashboard': ['Dashboard Guru', 'Guru / Ringkasan Mengajar'],
         'guru-classes': ['Kelas & Presensi', 'Guru / Jurnal Mengajar & Kehadiran Siswa'],
         'guru-materials': ['Materi & Tugas', 'Guru / Materi Multi-Rombel & Penilaian Tugas'],
+        'guru-assessments': ['Bank Soal, Asesmen & Buku Nilai', 'Guru / Evaluasi & Nilai Akhir Berbobot'],
         'siswa-home': ['Beranda Belajar', 'Siswa / Ringkasan Pembelajaran'],
         'siswa-materials': ['Materi & Tugas', 'Siswa / Bahan Ajar, Tugas & Kehadiran'],
+        'siswa-exams': ['Kuis & Ujian', 'Siswa / Asesmen & Exam Player'],
+        'siswa-results': ['Hasil Belajar', 'Siswa / Transkrip & Nilai Akhir'],
         'profile': ['Profil & Keamanan Akun', 'Akun / Ubah Kata Sandi']
       };
       const [title, crumb] = titles[pageId] || ['E-NAVIA v2.0', `${STORE.user.role} / ${pageId}`];
@@ -730,8 +749,11 @@
       if (pageId === 'guru-dashboard') return renderGuruDashboard();
       if (pageId === 'guru-classes') return renderGuruClassesView();
       if (pageId === 'guru-materials') return renderGuruMaterialsView();
+      if (pageId === 'guru-assessments') return renderGuruAssessmentsView();
       if (pageId === 'siswa-home') return renderSiswaHome();
       if (pageId === 'siswa-materials') return renderSiswaMaterialsView();
+      if (pageId === 'siswa-exams') return renderSiswaExamsView();
+      if (pageId === 'siswa-results') return renderSiswaResultsView();
       if (pageId === 'profile') return renderProfileView();
 
       renderUpcomingModuleView(pageId);
@@ -3347,6 +3369,887 @@
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = 'Kirim Jawaban Tugas'; }
       }
+    }
+
+    // ========================================================================
+    // VIEW GURU 4 (TAHAP 5): BANK SOAL, ASESMEN, KOREKSI & BUKU NILAI
+    // ========================================================================
+    async function renderGuruAssessmentsView() {
+      renderSkeleton();
+      try {
+        const list = await ensureGuruPenugasanLoaded();
+        if (list.length === 0) {
+          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kelas/mata pelajaran yang ditugaskan kepada Anda.</div>`;
+          return;
+        }
+        if (!STORE.selectedGuruPenugasanId || !list.some(p => p.penugasanId === STORE.selectedGuruPenugasanId)) {
+          STORE.selectedGuruPenugasanId = list[0].penugasanId;
+        }
+        const activeP = list.find(p => p.penugasanId === STORE.selectedGuruPenugasanId);
+
+        const [qRes, aRes, gRes] = await Promise.all([
+          callApi('question.list', { mapelId: activeP.mapelId }),
+          callApi('assessment.listByPenugasan', { penugasanId: activeP.penugasanId }),
+          callApi('grading.getGradebook', { penugasanId: activeP.penugasanId })
+        ]);
+        STORE.guruQuestionsList = qRes.data?.questions || [];
+        STORE.guruAssessmentsList = aRes.data?.asesmen || [];
+        STORE.guruGradebookData = gRes.data || { config: {}, rows: [] };
+        if (STORE.activePage === 'guru-assessments') paintGuruAssessmentsView();
+      } catch (e) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function paintGuruAssessmentsView() {
+      const list = STORE.guruPenugasan || [];
+      const activeP = list.find(p => p.penugasanId === STORE.selectedGuruPenugasanId) || {};
+      const tab = STORE.guruAssessmentsTab || 'bank';
+      const questions = STORE.guruQuestionsList || [];
+      const assessments = STORE.guruAssessmentsList || [];
+      const gb = STORE.guruGradebookData || { config: {}, rows: [] };
+
+      const bankHtml = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-slate-500">Bank Soal untuk mapel <b>${escapeHtml(activeP.namaMapel || '-')}</b>. Mendukung Pilihan Ganda &amp; Esai.</p>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="openImportSoalExcelModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Import Soal Excel
+              </button>
+              <button type="button" onclick="openQuestionFormModal()" class="px-3.5 py-2 rounded-xl bg-dblue hover:bg-[#1D74B8] text-white text-xs font-bold flex items-center gap-1.5">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Soal
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${questions.length === 0 ? `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada soal pada mapel ini. Tambahkan manual atau gunakan Import Soal Excel.</div>` : questions.map((q, idx) => `
+              <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-2.5">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-md bg-navy text-white font-mono font-bold text-[10px]">#${idx + 1}</span>
+                    <span class="px-2 py-0.5 rounded-md ${q.jenisSoal === 'PG' ? 'bg-blue-50 text-dblue' : 'bg-amber-50 text-amber-700'} font-bold text-[10px]">${escapeHtml(q.jenisSoal)}</span>
+                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-semibold">${escapeHtml(q.tingkatKesulitan)}</span>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" onclick="openQuestionFormModal('${q.soalId}')" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-navy"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                    <button type="button" onclick="deleteQuestionItem('${q.soalId}')" class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                  </div>
+                </div>
+                <p class="text-xs font-semibold text-navy whitespace-pre-line">${escapeHtml(q.pertanyaan)}</p>
+                ${q.jenisSoal === 'PG' && q.opsi.length > 0 ? `
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                    ${q.opsi.map(o => `
+                      <div class="px-3 py-1.5 rounded-lg border ${o.isBenar ? 'bg-emerald-50 border-emerald-200 text-emerald-800 font-bold' : 'bg-slate-50 border-slate-100 text-slate-600'}">
+                        <span class="font-mono font-bold mr-1">${escapeHtml(o.kodeOpsi)}.</span> ${escapeHtml(o.teksOpsi)}
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : (q.kunciJawaban ? `<p class="text-[11px] text-emerald-700"><b>Kata Kunci:</b> ${escapeHtml(q.kunciJawaban)}</p>` : '')}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const asesmenHtml = `
+        <div class="space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-xs text-slate-500">Buat Kuis, UH, PTS, atau PAS dari Bank Soal. Soal dibekukan sebagai snapshot permanen.</p>
+            <button type="button" onclick="openAssessmentFormModal()" class="px-3.5 py-2 rounded-xl bg-dblue hover:bg-[#1D74B8] text-white text-xs font-bold flex items-center gap-1.5">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Buat Asesmen Baru
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${assessments.length === 0 ? `<div class="col-span-full bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada asesmen pada kelas ini.</div>` : assessments.map(a => `
+              <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4">
+                <div>
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="px-2 py-0.5 rounded-md bg-blue-50 text-dblue font-bold text-[10px]">${escapeHtml(a.jenisAsesmen)} • ${a.durasiMenit} Menit</span>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${a.status === 'Published' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${escapeHtml(a.status)}</span>
+                  </div>
+                  <h4 class="font-display font-bold text-base text-navy mt-2">${escapeHtml(a.judul)}</h4>
+                  <p class="text-[11px] text-slate-500 mt-1">${a.jumlahSoal} Butir Soal • Tutup: <span class="font-mono">${escapeHtml(formatDateShort(a.ditutupAt))}</span></p>
+                  <div class="mt-3 flex items-center gap-3 text-[11px] font-semibold">
+                    <span class="text-dblue">Selesai: ${a.stats?.pesertaSelesai || 0}/${a.stats?.totalSiswa || 0}</span>
+                    ${(a.stats?.menungguKoreksi || 0) > 0 ? `<span class="text-amber-600">Perlu Koreksi Esai: ${a.stats.menungguKoreksi}</span>` : ''}
+                  </div>
+                </div>
+                <div class="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
+                  <button type="button" onclick="openAssessmentResultsModal('${a.asesmenId}')" class="px-3.5 py-1.5 rounded-lg bg-dblue text-white font-bold hover:bg-[#1D74B8]">Hasil &amp; Koreksi</button>
+                  <div class="flex gap-1">
+                    <button type="button" onclick="openAssessmentFormModal('${a.asesmenId}')" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-navy"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+                    <button type="button" onclick="deleteAssessmentItem('${a.asesmenId}', '${escapeHtml(a.judul)}')" class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      const cfg = gb.config || {};
+      const gbRows = gb.rows || [];
+      const gradebookHtml = `
+        <div class="space-y-4">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <p class="font-bold text-navy">Bobot Nilai Akhir: Presensi ${cfg.bobotPresensi || 10}% • Tugas ${cfg.bobotTugas || 40}% • Asesmen ${cfg.bobotAsesmen || 50}% (KKM: ${cfg.kkm || 75})</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">Status Publikasi Kelas: <b class="${cfg.isPublished ? 'text-emerald-700' : 'text-amber-600'}">${cfg.isPublished ? 'PUBLISHED (Tampil di Siswa)' : 'DRAFT'}</b></p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button type="button" onclick="exportGradebookExcel()" class="px-3.5 py-2 rounded-xl border border-slate-200 text-navy font-bold hover:bg-slate-50 flex items-center gap-1.5">
+                <i data-lucide="download" class="w-3.5 h-3.5"></i> Ekspor Excel
+              </button>
+              <button type="button" onclick="publishGradebook('DRAFT')" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-navy font-bold">Simpan Draft</button>
+              <button type="button" onclick="publishGradebook('PUBLISHED')" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Publikasikan Nilai</button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="bg-slate-50 text-slate-500 border-b border-slate-100">
+                  <tr>
+                    <th class="px-4 py-3 font-semibold">Siswa</th>
+                    <th class="px-3 py-3 text-center font-semibold">Presensi</th>
+                    <th class="px-3 py-3 text-center font-semibold">Rata Tugas</th>
+                    <th class="px-3 py-3 text-center font-semibold">Rata Asesmen</th>
+                    <th class="px-3 py-3 text-center font-semibold text-navy">Nilai Akhir</th>
+                    <th class="px-4 py-3 text-right font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${gbRows.length === 0 ? `<tr><td colspan="6" class="px-4 py-8 text-center text-slate-400">Belum ada siswa di kelas ini.</td></tr>` : gbRows.map(r => `
+                    <tr class="hover:bg-slate-50/70">
+                      <td class="px-4 py-3">
+                        <p class="font-bold text-navy">${escapeHtml(r.namaLengkap)}</p>
+                        <p class="text-[10px] font-mono text-slate-400">${escapeHtml(r.nis)}</p>
+                      </td>
+                      <td class="px-3 py-3 text-center font-mono">${r.nilaiPresensi}</td>
+                      <td class="px-3 py-3 text-center font-mono">${r.nilaiTugas} <span class="text-[10px] text-slate-400">(${r.jumlahTugasDinilai}/${r.totalTugas})</span></td>
+                      <td class="px-3 py-3 text-center font-mono">${r.nilaiAsesmen} <span class="text-[10px] text-slate-400">(${r.jumlahAsesmenDinilai}/${r.totalAsesmen})</span></td>
+                      <td class="px-3 py-3 text-center font-display font-extrabold text-sm text-navy">${r.nilaiAkhir}</td>
+                      <td class="px-4 py-3 text-right">
+                        <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${r.tuntas ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">
+                          ${r.tuntas ? 'Tuntas' : 'Belum Tuntas'}
+                        </span>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-5">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div class="flex items-center gap-3 flex-1">
+              <label class="text-xs font-bold text-navy shrink-0">Kelas &amp; Mapel:</label>
+              <select onchange="STORE.selectedGuruPenugasanId=this.value; renderGuruAssessmentsView();"
+                class="w-full sm:max-w-sm p-2.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white outline-none focus:border-dblue">
+                ${list.map(p => `<option value="${p.penugasanId}" ${p.penugasanId === STORE.selectedGuruPenugasanId ? 'selected' : ''}>${escapeHtml(p.namaKelas)} — ${escapeHtml(p.namaMapel)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="inline-flex p-1 rounded-xl bg-slate-100 text-xs font-bold">
+              <button type="button" onclick="STORE.guruAssessmentsTab='bank'; paintGuruAssessmentsView();" class="px-3.5 py-1.5 rounded-lg transition ${tab === 'bank' ? 'bg-navy text-white' : 'text-slate-500'}">Bank Soal (${questions.length})</button>
+              <button type="button" onclick="STORE.guruAssessmentsTab='asesmen'; paintGuruAssessmentsView();" class="px-3.5 py-1.5 rounded-lg transition ${tab === 'asesmen' ? 'bg-navy text-white' : 'text-slate-500'}">Asesmen (${assessments.length})</button>
+              <button type="button" onclick="STORE.guruAssessmentsTab='nilai'; paintGuruAssessmentsView();" class="px-3.5 py-1.5 rounded-lg transition ${tab === 'nilai' ? 'bg-navy text-white' : 'text-slate-500'}">Buku Nilai</button>
+            </div>
+          </div>
+          ${tab === 'bank' ? bankHtml : (tab === 'asesmen' ? asesmenHtml : gradebookHtml)}
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    function openQuestionFormModal(soalId = '') {
+      const ex = soalId ? (STORE.guruQuestionsList || []).find(q => q.soalId === soalId) : null;
+      const jenis = ex ? ex.jenisSoal : 'PG';
+      const opMap = new Map((ex?.opsi || []).map(o => [o.kodeOpsi, o.teksOpsi]));
+
+      openModal(ex ? 'Edit Butir Soal' : 'Tambah Soal ke Bank Soal', `
+        <form onsubmit="submitQuestionForm(event)" class="space-y-3.5 text-xs">
+          <input type="hidden" id="qf-id" value="${escapeHtml(ex?.soalId || '')}" />
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="font-bold text-navy block mb-1">Jenis Soal</label>
+              <select id="qf-jenis" onchange="document.getElementById('qf-pg-box').classList.toggle('hidden', this.value !== 'PG')" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+                <option value="PG" ${jenis === 'PG' ? 'selected' : ''}>Pilihan Ganda (PG)</option>
+                <option value="ESAI" ${jenis === 'ESAI' ? 'selected' : ''}>Esai / Uraian</option>
+              </select>
+            </div>
+            <div>
+              <label class="font-bold text-navy block mb-1">Tingkat Kesulitan</label>
+              <select id="qf-tingkat" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+                <option value="Mudah" ${ex?.tingkatKesulitan === 'Mudah' ? 'selected' : ''}>Mudah</option>
+                <option value="Sedang" ${!ex || ex?.tingkatKesulitan === 'Sedang' ? 'selected' : ''}>Sedang</option>
+                <option value="Sulit" ${ex?.tingkatKesulitan === 'Sulit' ? 'selected' : ''}>Sulit</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="font-bold text-navy block mb-1">Pertanyaan</label>
+            <textarea id="qf-tanya" required rows="3" class="w-full p-2.5 border border-slate-200 rounded-xl">${escapeHtml(ex?.pertanyaan || '')}</textarea>
+          </div>
+          <div id="qf-pg-box" class="${jenis === 'PG' ? '' : 'hidden'} space-y-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="font-bold text-navy">Pilihan Jawaban (A–D)</p>
+            ${['A', 'B', 'C', 'D'].map(k => `
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-bold text-navy w-5">${k}.</span>
+                <input id="qf-op-${k}" value="${escapeHtml(opMap.get(k) || '')}" placeholder="Teks pilihan ${k}" class="flex-1 p-2 border border-slate-200 rounded-lg bg-white" />
+              </div>
+            `).join('')}
+          </div>
+          <div>
+            <label class="font-bold text-navy block mb-1">Kunci Jawaban (PG: A/B/C/D, Esai: Kata Kunci)</label>
+            <input id="qf-kunci" value="${escapeHtml(ex?.kunciJawaban || 'A')}" class="w-full p-2.5 border border-slate-200 rounded-xl" />
+          </div>
+          <button id="btn-qf-save" type="submit" class="w-full py-2.5 rounded-xl bg-dblue text-white font-bold">Simpan Soal</button>
+        </form>
+      `, { maxWidth: 'max-w-xl' });
+    }
+
+    async function submitQuestionForm(e) {
+      e.preventDefault();
+      const activeP = (STORE.guruPenugasan || []).find(p => p.penugasanId === STORE.selectedGuruPenugasanId);
+      const jenisSoal = document.getElementById('qf-jenis').value;
+      const kunciJawaban = document.getElementById('qf-kunci').value.trim();
+      const opsi = jenisSoal === 'PG' ? ['A', 'B', 'C', 'D'].map(k => ({
+        kodeOpsi: k,
+        teksOpsi: document.getElementById(`qf-op-${k}`)?.value.trim() || ''
+      })).filter(o => o.teksOpsi) : [];
+
+      const btn = document.getElementById('btn-qf-save');
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        const res = await callApi('question.save', {
+          soalId: document.getElementById('qf-id').value,
+          mapelId: activeP.mapelId,
+          jenisSoal,
+          tingkatKesulitan: document.getElementById('qf-tingkat').value,
+          pertanyaan: document.getElementById('qf-tanya').value.trim(),
+          kunciJawaban,
+          opsi
+        });
+        showToast(res.message, res.success ? 'success' : 'error');
+        if (res.success) { closeModal(); renderGuruAssessmentsView(); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Soal'; }
+      }
+    }
+
+    function deleteQuestionItem(soalId) {
+      openConfirmDialog({
+        title: 'Hapus Butir Soal?',
+        message: 'Soal akan dihapus dari Bank Soal. Snapshot pada ujian yang sudah terbit tetap aman.',
+        confirmText: 'Ya, Hapus',
+        danger: true,
+        onConfirm: async () => {
+          const res = await callApi('question.delete', { soalId });
+          showToast(res.message, res.success ? 'success' : 'error');
+          if (res.success) renderGuruAssessmentsView();
+        }
+      });
+    }
+
+    function openImportSoalExcelModal() {
+      STORE.parsedQuestionImportRows = [];
+      openModal('Import Massal Bank Soal (.xlsx)', `
+        <div class="space-y-4 text-xs">
+          <div class="p-3.5 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-between gap-3">
+            <div>
+              <p class="font-bold text-navy">Kolom Wajib: JENIS_SOAL (PG/ESAI), PERTANYAAN</p>
+              <p class="text-[11px] text-slate-500">PG: OPSI_A, OPSI_B, OPSI_C, OPSI_D, KUNCI_JAWABAN (A/B/C/D)</p>
+            </div>
+            <button type="button" onclick="downloadSoalTemplate()" class="px-3 py-2 rounded-xl bg-white border border-blue-200 text-dblue font-bold shrink-0">Unduh Template</button>
+          </div>
+          <input type="file" accept=".xlsx,.xls,.csv" onchange="handleSoalExcelSelect(event)" class="w-full p-2.5 border border-dashed border-slate-300 rounded-xl bg-slate-50 cursor-pointer" />
+          <p id="soal-excel-summary" class="font-bold text-emerald-700 hidden"></p>
+          <button id="btn-import-soal-submit" type="button" disabled onclick="submitImportSoalBatch()" class="w-full py-2.5 rounded-xl bg-emerald-600 disabled:bg-slate-300 text-white font-bold">Proses Import Soal</button>
+        </div>
+      `, { maxWidth: 'max-w-lg' });
+    }
+
+    function downloadSoalTemplate() {
+      const sample = [
+        { JENIS_SOAL: 'PG', PERTANYAAN: 'Hasil dari 12 + 8 x 2 adalah...', OPSI_A: '40', OPSI_B: '28', OPSI_C: '24', OPSI_D: '32', KUNCI_JAWABAN: 'B', TINGKAT_KESULITAN: 'Mudah' },
+        { JENIS_SOAL: 'ESAI', PERTANYAAN: 'Jelaskan pengertian ekosistem secara singkat!', OPSI_A: '', OPSI_B: '', OPSI_C: '', OPSI_D: '', KUNCI_JAWABAN: 'Interaksi makhluk hidup dan lingkungan', TINGKAT_KESULITAN: 'Sedang' }
+      ];
+      const ws = XLSX.utils.json_to_sheet(sample);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Template_Soal');
+      XLSX.writeFile(wb, 'Template_Bank_Soal_ENAVIA.xlsx');
+    }
+
+    function handleSoalExcelSelect(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const wb = XLSX.read(new Uint8Array(ev.target.result), { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+        STORE.parsedQuestionImportRows = rows.map(r => ({
+          jenisSoal: String(r.JENIS_SOAL || 'PG').trim().toUpperCase(),
+          pertanyaan: String(r.PERTANYAAN || '').trim(),
+          opsiA: String(r.OPSI_A || '').trim(),
+          opsiB: String(r.OPSI_B || '').trim(),
+          opsiC: String(r.OPSI_C || '').trim(),
+          opsiD: String(r.OPSI_D || '').trim(),
+          kunciJawaban: String(r.KUNCI_JAWABAN || '').trim(),
+          tingkatKesulitan: String(r.TINGKAT_KESULITAN || 'Sedang').trim()
+        })).filter(r => r.pertanyaan);
+
+        const sumEl = document.getElementById('soal-excel-summary');
+        const btn = document.getElementById('btn-import-soal-submit');
+        if (STORE.parsedQuestionImportRows.length > 0) {
+          sumEl.textContent = `Terbaca ${STORE.parsedQuestionImportRows.length} butir soal siap diimpor.`;
+          sumEl.classList.remove('hidden');
+          btn.disabled = false;
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    async function submitImportSoalBatch() {
+      const activeP = (STORE.guruPenugasan || []).find(p => p.penugasanId === STORE.selectedGuruPenugasanId);
+      const btn = document.getElementById('btn-import-soal-submit');
+      btn.disabled = true; btn.textContent = 'Mengimpor soal...';
+      try {
+        const res = await callApi('question.importBatch', { mapelId: activeP.mapelId, rows: STORE.parsedQuestionImportRows });
+        showToast(res.message, res.success ? 'success' : 'error');
+        if (res.success) { closeModal(); renderGuruAssessmentsView(); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Proses Import Soal'; }
+      }
+    }
+
+    function openAssessmentFormModal(asesmenId = '') {
+      const ex = asesmenId ? (STORE.guruAssessmentsList || []).find(a => a.asesmenId === asesmenId) : null;
+      const questions = STORE.guruQuestionsList || [];
+      const defaultOpen = new Date().toISOString().slice(0, 16);
+      const defaultClose = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16);
+
+      openModal(ex ? 'Edit Pengaturan Asesmen' : 'Buat Asesmen Baru', `
+        <form onsubmit="submitAssessmentForm(event)" class="space-y-3.5 text-xs">
+          <input type="hidden" id="af-id" value="${escapeHtml(ex?.asesmenId || '')}" />
+          <div class="grid grid-cols-3 gap-3">
+            <div class="col-span-2">
+              <label class="font-bold text-navy block mb-1">Judul Asesmen</label>
+              <input id="af-judul" required value="${escapeHtml(ex?.judul || '')}" placeholder="Contoh: Kuis Bab 1" class="w-full p-2.5 border border-slate-200 rounded-xl" />
+            </div>
+            <div>
+              <label class="font-bold text-navy block mb-1">Jenis</label>
+              <select id="af-jenis" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+                ${['Kuis', 'UH', 'PTS', 'PAS'].map(j => `<option value="${j}" ${ex?.jenisAsesmen === j ? 'selected' : ''}>${j}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-3">
+            <div><label class="font-bold text-navy block mb-1">Durasi (Menit)</label><input id="af-durasi" type="number" min="1" value="${ex ? ex.durasiMenit : 30}" class="w-full p-2.5 border border-slate-200 rounded-xl" /></div>
+            <div><label class="font-bold text-navy block mb-1">Dibuka</label><input id="af-buka" type="datetime-local" value="${escapeHtml((ex?.dibukaAt || defaultOpen).slice(0, 16))}" class="w-full p-2.5 border border-slate-200 rounded-xl" /></div>
+            <div><label class="font-bold text-navy block mb-1">Ditutup</label><input id="af-tutup" type="datetime-local" required value="${escapeHtml((ex?.ditutupAt || defaultClose).slice(0, 16))}" class="w-full p-2.5 border border-slate-200 rounded-xl" /></div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <label class="flex items-center gap-1.5 font-semibold text-navy"><input id="af-acak-soal" type="checkbox" ${!ex || ex.acakSoal ? 'checked' : ''} /> Acak Soal</label>
+            <label class="flex items-center gap-1.5 font-semibold text-navy"><input id="af-acak-opsi" type="checkbox" ${!ex || ex.acakOpsi ? 'checked' : ''} /> Acak Opsi</label>
+            <label class="flex items-center gap-1.5 font-semibold text-navy"><input id="af-ulang" type="checkbox" ${ex?.izinkanUlang ? 'checked' : ''} /> Izinkan Ulang</label>
+            <div class="flex items-center gap-1"><span class="text-[10px] text-slate-500">Maks:</span><input id="af-maks" type="number" min="1" max="5" value="${ex ? ex.maksPercobaan : 1}" class="w-12 p-1 border rounded bg-white text-center font-bold" /></div>
+          </div>
+          ${!ex ? `
+            <div>
+              <label class="font-bold text-navy block mb-1">Pilih Soal dari Bank Soal (${questions.length} tersedia)</label>
+              <div class="max-h-40 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                ${questions.length === 0 ? `<p class="p-4 text-center text-slate-400">Bank Soal masih kosong.</p>` : questions.map(q => `
+                  <label class="px-3 py-2 flex items-start gap-2 hover:bg-slate-50 cursor-pointer">
+                    <input type="checkbox" value="${q.soalId}" checked class="chk-af-soal mt-0.5 rounded border-slate-300 text-dblue" />
+                    <span class="flex-1"><b class="text-dblue">[${escapeHtml(q.jenisSoal)}]</b> ${escapeHtml(q.pertanyaan.slice(0, 90))}</span>
+                  </label>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+          <div>
+            <label class="font-bold text-navy block mb-1">Status</label>
+            <select id="af-status" class="w-full p-2.5 border border-slate-200 rounded-xl bg-white">
+              <option value="Published" ${ex?.status !== 'Draft' ? 'selected' : ''}>Published</option>
+              <option value="Draft" ${ex?.status === 'Draft' ? 'selected' : ''}>Draft</option>
+            </select>
+          </div>
+          <button id="btn-af-save" type="submit" class="w-full py-2.5 rounded-xl bg-dblue text-white font-bold">Simpan Asesmen</button>
+        </form>
+      `, { maxWidth: 'max-w-xl' });
+    }
+
+    async function submitAssessmentForm(e) {
+      e.preventDefault();
+      const asesmenId = document.getElementById('af-id').value;
+      const items = asesmenId ? [] : Array.from(document.querySelectorAll('.chk-af-soal:checked')).map(el => ({ soalId: el.value, bobot: 10 }));
+      const btn = document.getElementById('btn-af-save');
+      btn.disabled = true; btn.textContent = 'Menyimpan...';
+      try {
+        const res = await callApi('assessment.save', {
+          penugasanId: STORE.selectedGuruPenugasanId,
+          asesmenId,
+          judul: document.getElementById('af-judul').value.trim(),
+          jenisAsesmen: document.getElementById('af-jenis').value,
+          durasiMenit: Number(document.getElementById('af-durasi').value),
+          dibukaAt: document.getElementById('af-buka').value,
+          ditutupAt: document.getElementById('af-tutup').value,
+          acakSoal: document.getElementById('af-acak-soal').checked,
+          acakOpsi: document.getElementById('af-acak-opsi').checked,
+          izinkanUlang: document.getElementById('af-ulang').checked,
+          maksPercobaan: Number(document.getElementById('af-maks').value || 1),
+          status: document.getElementById('af-status').value,
+          items
+        });
+        showToast(res.message, res.success ? 'success' : 'error');
+        if (res.success) { closeModal(); renderGuruAssessmentsView(); }
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Simpan Asesmen'; }
+      }
+    }
+
+    function deleteAssessmentItem(asesmenId, judul) {
+      openConfirmDialog({
+        title: 'Hapus Asesmen?',
+        message: `Asesmen "${judul}" akan dihapus.`,
+        confirmText: 'Ya, Hapus',
+        danger: true,
+        onConfirm: async () => {
+          const res = await callApi('assessment.delete', { asesmenId });
+          showToast(res.message, res.success ? 'success' : 'error');
+          if (res.success) renderGuruAssessmentsView();
+        }
+      });
+    }
+
+    async function openAssessmentResultsModal(asesmenId) {
+      openModal('Hasil & Koreksi Asesmen', `<div class="h-40 rounded-xl skeleton"></div>`, { maxWidth: 'max-w-2xl' });
+      try {
+        const res = await callApi('assessment.listResultsForTeacher', { asesmenId });
+        const results = res.data?.results || [];
+        document.getElementById('modal-title').textContent = `Hasil: ${res.data?.asesmen?.judul || ''}`;
+        document.getElementById('modal-body').innerHTML = `
+          <div class="space-y-3 text-xs max-h-[65vh] overflow-y-auto pr-1">
+            ${results.map(r => `
+              <div class="p-4 rounded-2xl border border-slate-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div><b class="text-navy">${escapeHtml(r.namaLengkap)}</b> <span class="font-mono text-[10px] text-slate-400">(${escapeHtml(r.nis)})</span></div>
+                  <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                    r.statusPengerjaan === 'SELESAI' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                  }">${r.nilaiSkala100 !== null ? `Nilai: ${r.nilaiSkala100}/100` : escapeHtml(r.statusPengerjaan)}</span>
+                </div>
+                ${r.answers.filter(a => a.jenisSoal === 'ESAI').map(a => `
+                  <div class="p-3 rounded-xl bg-amber-50/60 border border-amber-100 space-y-2">
+                    <p class="font-bold text-navy">Esai (Bobot ${a.bobot}): ${escapeHtml(a.pertanyaan)}</p>
+                    <p class="text-slate-700 bg-white p-2 rounded-lg border border-slate-100">${escapeHtml(a.jawabanSiswa || '(Kosong)')}</p>
+                    <form onsubmit="submitGradeEssay(event, '${a.jawabanId}', '${asesmenId}')" class="flex flex-wrap gap-2 items-center">
+                      <input type="number" min="0" max="${a.bobot}" step="0.5" required value="${a.skorDidapat}" class="es-skor w-20 p-1.5 border rounded-lg bg-white text-center font-bold" />
+                      <input type="text" placeholder="Catatan koreksi..." value="${escapeHtml(a.catatanPenilai)}" class="es-cat flex-1 p-1.5 border rounded-lg bg-white" />
+                      <button type="submit" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">Simpan Skor</button>
+                    </form>
+                  </div>
+                `).join('')}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } catch (e) {
+        document.getElementById('modal-body').innerHTML = `<p class="text-rose-600 text-xs">${escapeHtml(e.message)}</p>`;
+      }
+    }
+
+    async function submitGradeEssay(e, jawabanId, asesmenId) {
+      e.preventDefault();
+      const form = e.target;
+      const skorDidapat = Number(form.querySelector('.es-skor').value);
+      const catatanPenilai = form.querySelector('.es-cat').value.trim();
+      const res = await callApi('assessment.gradeEssayAnswer', { jawabanId, skorDidapat, catatanPenilai });
+      showToast(res.message, res.success ? 'success' : 'error');
+      if (res.success) {
+        openAssessmentResultsModal(asesmenId);
+        renderGuruAssessmentsView();
+      }
+    }
+
+    async function publishGradebook(statusPublikasi) {
+      const res = await callApi('grading.publishFinalGrades', {
+        penugasanId: STORE.selectedGuruPenugasanId,
+        statusPublikasi
+      });
+      showToast(res.message, res.success ? 'success' : 'error');
+      if (res.success) renderGuruAssessmentsView();
+    }
+
+    function exportGradebookExcel() {
+      const gbRows = STORE.guruGradebookData?.rows || [];
+      if (gbRows.length === 0) return showToast('Tidak ada data nilai untuk diekspor.', 'warning');
+      const activeP = (STORE.guruPenugasan || []).find(p => p.penugasanId === STORE.selectedGuruPenugasanId) || {};
+      const sheetData = gbRows.map((r, i) => ({
+        No: i + 1,
+        NIS: r.nis,
+        Nama_Siswa: r.namaLengkap,
+        Presensi: r.nilaiPresensi,
+        Rata_Tugas: r.nilaiTugas,
+        Rata_Asesmen: r.nilaiAsesmen,
+        Nilai_Akhir: r.nilaiAkhir,
+        Keterangan: r.tuntas ? 'Tuntas' : 'Belum Tuntas'
+      }));
+      const ws = XLSX.utils.json_to_sheet(sheetData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Buku_Nilai');
+      XLSX.writeFile(wb, `Buku_Nilai_${activeP.namaKelas || ''}_${activeP.kodeMapel || 'ENAVIA'}.xlsx`);
+    }
+
+    // ========================================================================
+    // VIEW SISWA 3 (TAHAP 5): KUIS & UJIAN + EXAM PLAYER ANTI-CURANG
+    // ========================================================================
+    async function renderSiswaExamsView() {
+      renderSkeleton();
+      try {
+        if (!STORE.siswaHome) {
+          const homeRes = await callApi('learning.getStudentHome');
+          if (homeRes.success && homeRes.data) STORE.siswaHome = homeRes.data;
+        }
+        const mapelList = STORE.siswaHome?.penugasan || [];
+        if (mapelList.length === 0) {
+          document.getElementById('main-content').innerHTML = `<div class="bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Anda belum terdaftar pada kelas atau mata pelajaran aktif.</div>`;
+          return;
+        }
+        if (!STORE.selectedSiswaPenugasanId || !mapelList.some(p => p.penugasanId === STORE.selectedSiswaPenugasanId)) {
+          STORE.selectedSiswaPenugasanId = mapelList[0].penugasanId;
+        }
+        const res = await callApi('assessment.listByPenugasan', { penugasanId: STORE.selectedSiswaPenugasanId });
+        STORE.siswaAssessmentsList = res.data?.asesmen || [];
+        if (STORE.activePage === 'siswa-exams') paintSiswaExamsView();
+      } catch (e) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function paintSiswaExamsView() {
+      const mapelList = STORE.siswaHome?.penugasan || [];
+      const list = STORE.siswaAssessmentsList || [];
+
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-5">
+          <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="flex items-center gap-3 flex-1">
+              <label class="text-xs font-bold text-navy shrink-0">Mata Pelajaran:</label>
+              <select onchange="STORE.selectedSiswaPenugasanId=this.value; renderSiswaExamsView();"
+                class="w-full sm:max-w-sm p-2.5 text-xs font-semibold rounded-xl border border-slate-200 bg-white outline-none focus:border-dblue">
+                ${mapelList.map(p => `<option value="${p.penugasanId}" ${p.penugasanId === STORE.selectedSiswaPenugasanId ? 'selected' : ''}>${escapeHtml(p.namaMapel)} (${escapeHtml(p.namaGuru)})</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${list.length === 0 ? `<div class="col-span-full bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada kuis atau ujian pada mata pelajaran ini.</div>` : list.map(a => {
+              const h = a.myHistory || {};
+              return `
+                <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between gap-4">
+                  <div>
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="px-2.5 py-0.5 rounded-md bg-blue-50 text-dblue font-bold text-[10px]">${escapeHtml(a.jenisAsesmen)} • ${a.durasiMenit} Menit</span>
+                      ${h.nilaiAngka !== null && h.nilaiAngka !== undefined
+                        ? `<span class="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">Skor: ${h.nilaiAngka}/100</span>`
+                        : `<span class="text-[11px] font-mono text-slate-400">${a.jumlahSoal} Soal</span>`}
+                    </div>
+                    <h4 class="font-display font-bold text-base text-navy mt-2">${escapeHtml(a.judul)}</h4>
+                    <p class="text-[11px] text-slate-500 mt-1">Tutup: <span class="font-mono text-rose-600">${escapeHtml(formatDateShort(a.ditutupAt))}</span></p>
+                    <p class="text-[11px] text-slate-500 mt-0.5">Percobaan: <b>${h.percobaanDipakai || 0}/${h.maksPercobaan || 1}</b></p>
+                  </div>
+                  <button type="button" ${h.canStart ? '' : 'disabled'} onclick="startStudentExam('${a.asesmenId}')"
+                    class="w-full py-2.5 rounded-xl ${h.canStart ? 'bg-dblue hover:bg-[#1D74B8] text-white' : 'bg-slate-100 text-slate-400'} font-bold text-xs transition">
+                    ${h.hasOngoing ? 'Lanjutkan Ujian' : (h.canStart ? 'Mulai Kerjakan' : 'Sudah Selesai')}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
+    }
+
+    let _EXAM_TIMER_ID = null;
+    let _EXAM_SYNC_ID = null;
+
+    async function startStudentExam(asesmenId) {
+      try {
+        const res = await callApi('assessment.startAttempt', { asesmenId });
+        if (!res.success || !res.data) return showToast(res.message, 'error');
+
+        const d = res.data;
+        const lsKey = `ENAVIA_EXAM_${d.hasilId}`;
+        const localSaved = JSON.parse(localStorage.getItem(lsKey) || '{}');
+        const mergedAnswers = Object.assign({}, d.savedAnswers || {}, localSaved);
+
+        STORE.activeExam = {
+          hasilId: d.hasilId,
+          judul: d.judul,
+          sisaDetik: d.sisaDetik,
+          questions: d.questions || [],
+          answers: mergedAnswers,
+          currentIdx: 0,
+          tabWarnings: 0,
+          lsKey: lsKey
+        };
+
+        openExamPlayerModal();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    function openExamPlayerModal() {
+      const ex = STORE.activeExam;
+      if (!ex) return;
+
+      openModal(`${ex.judul}`, `
+        <div id="exam-player-root" class="space-y-4 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-navy text-white">
+            <div class="flex items-center gap-2">
+              <span class="px-2.5 py-1 rounded-lg bg-white/15 font-mono font-bold text-sm" id="exam-timer">--:--</span>
+              <span id="exam-sync-status" class="text-[11px] text-cyan-200">Auto-save aktif</span>
+            </div>
+            <span id="exam-tab-warn" class="text-[11px] font-bold text-amber-300 hidden">Peringatan pindah tab: 0x</span>
+          </div>
+
+          <div id="exam-nav-pills" class="flex flex-wrap gap-1.5"></div>
+          <div id="exam-question-box" class="p-4 rounded-2xl border border-slate-200 bg-slate-50/50 space-y-3"></div>
+
+          <div id="exam-confirm-bar" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span class="font-bold text-amber-900">Yakin ingin mengumpulkan ujian sekarang? Jawaban tidak dapat diubah lagi.</span>
+            <div class="flex gap-2">
+              <button type="button" onclick="document.getElementById('exam-confirm-bar').classList.add('hidden')" class="px-3 py-1.5 rounded-lg bg-white border border-slate-200 font-bold text-slate-600">Batal</button>
+              <button type="button" onclick="executeSubmitExam(false)" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold">Ya, Kumpulkan</button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div class="flex gap-2">
+              <button type="button" onclick="stepExamQuestion(-1)" class="px-3.5 py-2 rounded-xl border border-slate-200 font-bold text-navy hover:bg-slate-50">Sebelumnya</button>
+              <button type="button" onclick="stepExamQuestion(1)" class="px-3.5 py-2 rounded-xl border border-slate-200 font-bold text-navy hover:bg-slate-50">Berikutnya</button>
+            </div>
+            <button type="button" id="btn-exam-submit" onclick="confirmSubmitExam()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold">Kumpulkan Ujian</button>
+          </div>
+        </div>
+      `, { locked: true, maxWidth: 'max-w-3xl' });
+
+      renderExamQuestion();
+      startExamIntervals();
+    }
+
+    function renderExamQuestion() {
+      const ex = STORE.activeExam;
+      if (!ex || ex.questions.length === 0) return;
+
+      const navEl = document.getElementById('exam-nav-pills');
+      const qBox = document.getElementById('exam-question-box');
+      if (!navEl || !qBox) return;
+
+      navEl.innerHTML = ex.questions.map((q, idx) => {
+        const answered = Boolean(String(ex.answers[q.asesmenSoalId] || '').trim());
+        const active = idx === ex.currentIdx;
+        return `
+          <button type="button" onclick="STORE.activeExam.currentIdx=${idx}; renderExamQuestion();"
+            class="w-8 h-8 rounded-lg font-mono font-bold text-[11px] border transition ${
+              active ? 'bg-navy text-white border-navy' :
+              answered ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-white text-slate-500 border-slate-200'
+            }">${idx + 1}</button>
+        `;
+      }).join('');
+
+      const q = ex.questions[ex.currentIdx];
+      const curAns = ex.answers[q.asesmenSoalId] || '';
+
+      qBox.innerHTML = `
+        <div class="flex items-center justify-between text-[11px] text-slate-500">
+          <span class="font-bold text-dblue">Soal ${ex.currentIdx + 1} dari ${ex.questions.length} (${escapeHtml(q.jenisSoal)})</span>
+          <span>Bobot: ${q.bobot}</span>
+        </div>
+        <p class="text-sm font-semibold text-navy leading-relaxed whitespace-pre-line">${escapeHtml(q.pertanyaan)}</p>
+        ${q.jenisSoal === 'PG' ? `
+          <div class="space-y-2 pt-2">
+            ${q.opsi.map(o => `
+              <label class="flex items-start gap-2.5 p-3 rounded-xl border cursor-pointer transition ${curAns === o.kodeOpsi ? 'bg-blue-50 border-dblue' : 'bg-white border-slate-200 hover:bg-slate-50'}">
+                <input type="radio" name="exam-ans" value="${escapeHtml(o.kodeOpsi)}" ${curAns === o.kodeOpsi ? 'checked' : ''}
+                  onchange="saveExamLocalAnswer('${q.asesmenSoalId}', this.value)" class="mt-0.5 text-dblue" />
+                <span><b class="font-mono text-navy mr-1">${escapeHtml(o.kodeOpsi)}.</b> ${escapeHtml(o.teksOpsi)}</span>
+              </label>
+            `).join('')}
+          </div>
+        ` : `
+          <textarea rows="4" oninput="saveExamLocalAnswer('${q.asesmenSoalId}', this.value)"
+            placeholder="Ketik jawaban uraian Anda..."
+            class="w-full p-3 border border-slate-200 rounded-xl bg-white outline-none focus:border-dblue">${escapeHtml(curAns)}</textarea>
+        `}
+      `;
+    }
+
+    function saveExamLocalAnswer(asesmenSoalId, val) {
+      if (!STORE.activeExam) return;
+      STORE.activeExam.answers[asesmenSoalId] = val;
+      localStorage.setItem(STORE.activeExam.lsKey, JSON.stringify(STORE.activeExam.answers));
+      renderExamQuestion();
+    }
+
+    function stepExamQuestion(delta) {
+      const ex = STORE.activeExam;
+      if (!ex) return;
+      const next = ex.currentIdx + delta;
+      if (next >= 0 && next < ex.questions.length) {
+        ex.currentIdx = next;
+        renderExamQuestion();
+      }
+    }
+
+    function handleExamVisibilityChange() {
+      if (!STORE.activeExam || !document.hidden) return;
+      STORE.activeExam.tabWarnings++;
+      const el = document.getElementById('exam-tab-warn');
+      if (el) {
+        el.textContent = `Peringatan pindah tab: ${STORE.activeExam.tabWarnings}x`;
+        el.classList.remove('hidden');
+      }
+      showToast(`Peringatan (${STORE.activeExam.tabWarnings}x): Dilarang berpindah tab selama ujian berlangsung!`, 'warning');
+    }
+
+    function clearExamIntervals() {
+      if (_EXAM_TIMER_ID) { clearInterval(_EXAM_TIMER_ID); _EXAM_TIMER_ID = null; }
+      if (_EXAM_SYNC_ID) { clearInterval(_EXAM_SYNC_ID); _EXAM_SYNC_ID = null; }
+      document.removeEventListener('visibilitychange', handleExamVisibilityChange);
+    }
+
+    function startExamIntervals() {
+      clearExamIntervals();
+      document.addEventListener('visibilitychange', handleExamVisibilityChange);
+
+      const updateTimerText = () => {
+        const ex = STORE.activeExam;
+        const timerEl = document.getElementById('exam-timer');
+        if (!ex || !timerEl) return;
+        const m = Math.floor(ex.sisaDetik / 60);
+        const s = ex.sisaDetik % 60;
+        timerEl.textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        if (ex.sisaDetik <= 0) {
+          clearExamIntervals();
+          executeSubmitExam(true);
+        }
+        ex.sisaDetik--;
+      };
+      updateTimerText();
+      _EXAM_TIMER_ID = setInterval(updateTimerText, 1000);
+
+      // Auto-sync berkala setiap 30 detik
+      _EXAM_SYNC_ID = setInterval(async () => {
+        const ex = STORE.activeExam;
+        if (!ex) return;
+        try {
+          await callApi('assessment.syncAnswers', { hasilId: ex.hasilId, answers: ex.answers });
+          const stEl = document.getElementById('exam-sync-status');
+          if (stEl) stEl.textContent = 'Tersinkron ' + new Date().toTimeString().slice(0, 5);
+        } catch (e) {}
+      }, 30000);
+    }
+
+    function confirmSubmitExam() {
+      const bar = document.getElementById('exam-confirm-bar');
+      if (bar) bar.classList.remove('hidden');
+    }
+
+    async function executeSubmitExam(isTimeout) {
+      const ex = STORE.activeExam;
+      if (!ex) return;
+      clearExamIntervals();
+      try {
+        const res = await callApi('assessment.submitAttempt', { hasilId: ex.hasilId, answers: ex.answers });
+        localStorage.removeItem(ex.lsKey);
+        STORE.activeExam = null;
+        closeModal();
+        showToast(isTimeout ? 'Waktu habis! Jawaban otomatis dikumpulkan.' : res.message, 'success');
+        renderSiswaExamsView();
+      } catch (e) {
+        showToast(e.message, 'error');
+      }
+    }
+
+    // ========================================================================
+    // VIEW SISWA 4 (TAHAP 5): HASIL BELAJAR & TRANSKRIP NILAI
+    // ========================================================================
+    async function renderSiswaResultsView() {
+      renderSkeleton();
+      try {
+        const res = await callApi('grading.getStudentTranscript');
+        if (res.success && res.data) {
+          STORE.siswaTranscript = res.data;
+          if (STORE.activePage === 'siswa-results') paintSiswaResultsView();
+        }
+      } catch (e) {
+        document.getElementById('main-content').innerHTML = `<div class="bg-white p-6 rounded-2xl border border-rose-200 text-rose-700 text-xs">${escapeHtml(e.message)}</div>`;
+      }
+    }
+
+    function paintSiswaResultsView() {
+      const d = STORE.siswaTranscript || { rataRataTerbit: 0, totalMapel: 0, mapelTuntas: 0, subjects: [] };
+      const subjects = d.subjects || [];
+
+      document.getElementById('main-content').innerHTML = `
+        <div class="space-y-6">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+              <p class="text-xs text-slate-500">Rata-Rata Nilai Akhir Terbit</p>
+              <p class="font-display text-3xl font-extrabold text-navy mt-1">${d.rataRataTerbit || 0}</p>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+              <p class="text-xs text-slate-500">Mata Pelajaran Terbit</p>
+              <p class="font-display text-3xl font-extrabold text-dblue mt-1">${d.countPublished || 0}/${d.totalMapel || 0}</p>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+              <p class="text-xs text-slate-500">Tuntas KKM</p>
+              <p class="font-display text-3xl font-extrabold text-emerald-600 mt-1">${d.mapelTuntas || 0} Mapel</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${subjects.length === 0 ? `<div class="col-span-full bg-white p-10 rounded-2xl border border-slate-200/80 text-center text-xs text-slate-400">Belum ada data nilai mata pelajaran.</div>` : subjects.map(s => `
+              <div class="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs space-y-3 text-xs">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-dblue">${escapeHtml(s.kodeMapel)} • KKM ${s.kkm}</span>
+                    <h4 class="font-display font-bold text-base text-navy mt-1.5">${escapeHtml(s.namaMapel)}</h4>
+                    <p class="text-[11px] text-slate-500">${escapeHtml(s.namaGuru)} • Hadir ${s.persenHadir}%</p>
+                  </div>
+                  <div class="text-right">
+                    ${s.nilaiAkhir !== null ? `
+                      <p class="font-display text-2xl font-extrabold text-navy">${s.nilaiAkhir}</p>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${s.tuntas ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}">${s.tuntas ? 'Tuntas' : 'Belum Tuntas'}</span>
+                    ` : `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-500 text-[10px] font-bold">Menunggu Publikasi</span>`}
+                  </div>
+                </div>
+                <div class="pt-3 border-t border-slate-100 grid grid-cols-2 gap-3 text-[11px]">
+                  <div>
+                    <p class="font-bold text-navy mb-1">Nilai Tugas (${s.tugasItems.length})</p>
+                    ${s.tugasItems.length === 0 ? `<p class="text-slate-400">-</p>` : s.tugasItems.map(t => `<p class="truncate text-slate-600">${escapeHtml(t.judul)}: <b class="text-navy">${t.nilai}</b></p>`).join('')}
+                  </div>
+                  <div>
+                    <p class="font-bold text-navy mb-1">Nilai Asesmen (${s.asesmenItems.length})</p>
+                    ${s.asesmenItems.length === 0 ? `<p class="text-slate-400">-</p>` : s.asesmenItems.map(a => `<p class="truncate text-slate-600">${escapeHtml(a.judul)}: <b class="text-dblue">${a.nilai}</b></p>`).join('')}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+      lucide.createIcons();
     }
 
     // ========================================================================
