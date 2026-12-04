@@ -1,0 +1,11 @@
+# Konfigurasi lokal Clasp & Google Apps Script
+**/.clasp.json
+.clasprc.json
+
+# File rahasia / environment lokal
+.env
+*.local
+
+# File sistem operasi
+.DS_Store
+Thumbs.db
